@@ -20,6 +20,12 @@ func main() {
 	openBrowser := flag.Bool("open", true, "open the UI in the default browser on start")
 	flag.Parse()
 
+	if ffmpegPath, err := exec.LookPath("ffmpeg"); err != nil {
+		log.Fatalf("cannot find ffmpeg: %v", err)
+	} else {
+		log.Println("Found ffmpeg on: ", ffmpegPath)
+	}
+
 	state, err := initApp()
 	if err != nil {
 		log.Fatalf("initialization failed: %v", err)
