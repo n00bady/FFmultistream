@@ -1,13 +1,14 @@
 ## About
-A simple GUI application build with fyne.oi that uses FFmpeg to push a stream from OBS to multiple platforms like youtube, twitch, kick, etc... and anything else that uses RTMP.
+A simple application that uses your local FFmpeg to receive a stream from OBS and push it to multiple platforms like youtube, twitch, kick, etc... anything that uses RTMP really.
 
 ## Major change
-This doesn't use fyne for UI anymore, now its using go templates to create a web UI located at `http://127.0.0.1:8765/` by default.
+This doesn't use fyne for UI anymore, now its using go templates to create a web UI located at `http://0.0.0.0:8765/` by default.
 
 ## Usage
 ### Requirements
 - Have enough bandwidth to stream to multiple services at the same time.
-- Have `FFmpeg` and `OBS` installed
+- Have `FFmpeg` installed.
+- Have `OBS` or other similar software that uses RTMP installed.
 
 ### OBS settings
 - Go to OBS Stream settings. 
@@ -28,7 +29,7 @@ FFmpeg listener will receive your OBS stream and then push it as is to all the s
 
 ### Flags
 - `-open=false` to stop it from opening the browser, it's true by default.
-- `-uiaddr=(host:port)` to bind the web UI to host:port of your choice, it's 0.0.0.0:8765 by deefault.
+- `-uiaddr=(host:port)` to bind the web UI to host:port of your choice, it's `0.0.0.0:8765` by deefault.
 
 ### Notes
 Make sure to start the FFmpeg first via the Start button and then start your stream from from OBS otherwhise OBS will not find the listener.  
@@ -40,6 +41,5 @@ When running from a remote location make sure you configure the host:port for bo
 - go 1.24 or newer
 
 ### Build
-Just build it.  
-`go build .`
+Just build it `go build .`
 
