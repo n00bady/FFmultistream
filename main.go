@@ -38,11 +38,16 @@ func main() {
 	}
 
 	srv := newServer(state, tpl)
+	defer srv.Close()
+
 	httpServer := &http.Server{
 		Addr:              *addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
+	// Wake long-lived SSE handlers so Shutdown does not wait for OBS overlays
+	// to disconnect on their own.
+	httpServer.RegisterOnShutdown(srv.signalShutdown)
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
@@ -72,7 +77,7 @@ func main() {
 	url := "http://" + browserHost(*addr)
 	log.Printf("FFmultistream UI is listening on %s", url)
 	if *openBrowser {
-		go func()  {
+		go func() {
 			if err := tryOpenBrowser(url); err != nil {
 				log.Printf("could not open browser automatically: %v (visit %s)", err, url)
 			}

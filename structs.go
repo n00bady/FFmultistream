@@ -18,9 +18,10 @@ type Origin struct {
 }
 
 type Config struct {
-	Origins  []Origin `toml:"Origins"`
-	Username string   `toml:"Username"`
-	Password string   `toml:"Password"`
+	Origins  []Origin   `toml:"Origins"`
+	Username string     `toml:"Username"`
+	Password string     `toml:"Password"`
+	Chat     ChatConfig `toml:"Chat"`
 
 	// Legacy fields (read-only) used for one-shot migration from the
 	// previous single-origin schema.
@@ -28,6 +29,14 @@ type Config struct {
 	LegacyDestinations []string `toml:"Destinations,omitempty"`
 	LegacyKeys         []string `toml:"Keys,omitempty"`
 	LegacyEnabled      []bool   `toml:"Enabled,omitempty"`
+}
+
+// ChatConfig holds the read-only Twitch/YouTube chat settings.
+type ChatConfig struct {
+	TwitchChannel  string `toml:"TwitchChannel"`
+	YouTubeVideoID string `toml:"YouTubeVideoID"`
+	YouTubeAPIKey  string `toml:"YouTubeAPIKey"`
+	OverlayToken   string `toml:"OverlayToken"`
 }
 
 type OriginRuntime struct {
@@ -46,6 +55,7 @@ type AppState struct {
 	order    []string
 	username string
 	password string
+	chat     ChatConfig
 	closed   bool
 }
 

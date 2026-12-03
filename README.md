@@ -27,6 +27,21 @@ This doesn't use fyne for UI anymore, now its using go templates to create a web
 
 FFmpeg listener will receive your OBS stream and then push it as is to all the services you have added, might need to wait a few seconds before the services start receiving your stream.
 
+### Unified chat (Twitch + YouTube)
+The **Chat** tab combines Twitch and YouTube live chat in one feed, with each message tagged by platform.
+
+- **Twitch**: enter a channel name (or a `twitch.tv` URL). Public chat is read anonymously over IRC, so no Twitch login or token is needed.
+- **YouTube**: enter the live video URL/ID and a **YouTube Data API v3** key. Enable the *YouTube Data API v3* in Google Cloud and create an API key. The key is stored in `config.toml`; chat polling consumes API quota.
+- YouTube chat only works while the video is live and its live chat is available.
+- Connection state for each source is shown above the feed. Changing the settings restarts the connectors immediately.
+
+#### OBS browser source
+1. Open **Chat** and copy the **OBS browser source** URL shown in the settings card.
+2. In OBS, add a **Browser** source and paste the URL.
+3. Set the width/height to your canvas and leave the background transparent. Messages render bottom-up with a platform chip and are capped at the most recent 15.
+
+The overlay URL contains a random token, so it works without logging in to the web UI. Use **Regenerate overlay token** to invalidate old URLs. Backlog messages from YouTube are suppressed on the overlay so going live does not dump old chat on screen.
+
 ### Flags
 - `-open=false` to stop it from opening the browser, it's true by default.
 - `-uiaddr=(host:port)` to bind the web UI to host:port of your choice, it's `0.0.0.0:8765` by deefault.

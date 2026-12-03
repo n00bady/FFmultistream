@@ -23,11 +23,36 @@ type statusRecorder struct {
 }
 
 func (sr *statusRecorder) WriteHeader(code int) {
-	if !sr.wroteHeader {
-		sr.status = code
-		sr.wroteHeader = true
+	if sr.wroteHeader {
+		return
 	}
+	sr.status = code
+	sr.wroteHeader = true
 	sr.ResponseWriter.WriteHeader(code)
+}
+
+// Write records the implicit 200 so a later Flush (SSE) does not try to send
+// a second header, and so the access log reports the right status.
+func (sr *statusRecorder) Write(b []byte) (int, error) {
+	if !sr.wroteHeader {
+		sr.WriteHeader(http.StatusOK)
+	}
+	return sr.ResponseWriter.Write(b)
+}
+
+// Flush lets SSE handlers stream through the logging wrapper.
+func (sr *statusRecorder) Flush() {
+	if !sr.wroteHeader {
+		sr.WriteHeader(http.StatusOK)
+	}
+	if f, ok := sr.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap keeps http.ResponseController (and future middleware) working.
+func (sr *statusRecorder) Unwrap() http.ResponseWriter {
+	return sr.ResponseWriter
 }
 
 func (s *Server) logMiddleware(next http.Handler) http.Handler {
@@ -81,6 +106,15 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/login" {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if isOverlayPath(r.URL.Path) {
+			// OBS cannot log in; the overlay is gated by a random token.
+			if s.isAuthenticated(r) || s.validOverlayToken(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			http.Error(w, "forbidden: invalid overlay token", http.StatusForbidden)
 			return
 		}
 		if !s.isAuthenticated(r) {

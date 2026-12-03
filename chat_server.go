@@ -1,0 +1,230 @@
+package main
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+type chatView struct {
+	baseView
+	TwitchChannel    string
+	YouTubeVideoID   string
+	HasYouTubeAPIKey bool
+	OverlayURL       string
+	TwitchStatus     string
+	YouTubeStatus    string
+}
+
+type chatOverlayView struct {
+	EventsURL string
+}
+
+func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
+	cfg := s.state.ChatSettings()
+	status := s.chat.Status()
+
+	base := s.snapshot(r)
+	base.NavActive = "chat"
+	s.render(w, s.tpl.chat, chatView{
+		baseView:         base,
+		TwitchChannel:    cfg.TwitchChannel,
+		YouTubeVideoID:   cfg.YouTubeVideoID,
+		HasYouTubeAPIKey: cfg.YouTubeAPIKey != "",
+		OverlayURL:       overlayURL(r, cfg.OverlayToken),
+		TwitchStatus:     statusOr(status, "twitch"),
+		YouTubeStatus:    statusOr(status, "youtube"),
+	})
+}
+
+func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		redirectFlash(w, r, "/chat", "err", "invalid_chat")
+		return
+	}
+
+	cfg := s.state.ChatSettings()
+
+	twitchRaw := strings.TrimSpace(r.PostFormValue("twitch_channel"))
+	if twitchRaw == "" {
+		cfg.TwitchChannel = ""
+	} else {
+		channel := normalizeTwitchChannel(twitchRaw)
+		if channel == "" {
+			redirectFlash(w, r, "/chat", "err", "invalid_twitch")
+			return
+		}
+		cfg.TwitchChannel = channel
+	}
+
+	videoRaw := strings.TrimSpace(r.PostFormValue("youtube_video"))
+	if videoRaw == "" {
+		cfg.YouTubeVideoID = ""
+	} else {
+		videoID, err := normalizeYouTubeVideoID(videoRaw)
+		if err != nil {
+			redirectFlash(w, r, "/chat", "err", "invalid_youtube")
+			return
+		}
+		cfg.YouTubeVideoID = videoID
+	}
+
+	if r.PostFormValue("clear_api_key") != "" {
+		cfg.YouTubeAPIKey = ""
+	} else if key := strings.TrimSpace(r.PostFormValue("youtube_api_key")); key != "" {
+		cfg.YouTubeAPIKey = key
+	}
+	if cfg.YouTubeVideoID != "" && cfg.YouTubeAPIKey == "" {
+		redirectFlash(w, r, "/chat", "err", "missing_api_key")
+		return
+	}
+
+	if r.PostFormValue("regenerate_token") != "" || cfg.OverlayToken == "" {
+		cfg.OverlayToken = randomHex(24)
+	}
+
+	s.state.UpdateChatSettings(cfg)
+	if err := SaveConfig(s.state.configForSave()); err != nil {
+		log.Printf("SaveConfig failed: %v", err)
+		s.chat.Restart(cfg)
+		redirectFlash(w, r, "/chat", "err", "save_failed")
+		return
+	}
+
+	s.chat.Restart(cfg)
+	redirectFlash(w, r, "/chat", "msg", "chat_saved")
+}
+
+func (s *Server) handleChatStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(s.chat.Status())
+}
+
+func (s *Server) handleChatOverlay(w http.ResponseWriter, r *http.Request) {
+	cfg := s.state.ChatSettings()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	data := chatOverlayView{
+		EventsURL: "/chat/overlay/events?token=" + url.QueryEscape(cfg.OverlayToken),
+	}
+	if err := s.tpl.chatOverlay.ExecuteTemplate(w, "overlay", data); err != nil {
+		log.Printf("template render error (chat overlay): %v", err)
+	}
+}
+
+func (s *Server) handleChatEvents(w http.ResponseWriter, r *http.Request) {
+	s.serveChatEvents(w, r, true)
+}
+
+func (s *Server) handleChatOverlayEvents(w http.ResponseWriter, r *http.Request) {
+	s.serveChatEvents(w, r, false)
+}
+
+// serveChatEvents streams messages over SSE. withHistory is true for the
+// authenticated chat page and false for the public OBS overlay.
+func (s *Server) serveChatEvents(w http.ResponseWriter, r *http.Request, withHistory bool) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache, no-transform")
+	h.Set("Connection", "keep-alive")
+	h.Set("X-Accel-Buffering", "no")
+
+	messages, unsubscribe, history := s.hub.Subscribe()
+	defer unsubscribe()
+
+	var lastSeq uint64
+	if withHistory {
+		if len(history) > 0 {
+			lastSeq = history[len(history)-1].Seq
+		} else {
+			history = []ChatMessage{}
+		}
+		if !writeSSE(w, "history", history) {
+			return
+		}
+		flusher.Flush()
+	}
+
+	keepalive := time.NewTicker(20 * time.Second)
+	defer keepalive.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-s.shutdown:
+			return
+		case <-keepalive.C:
+			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		case msg, ok := <-messages:
+			if !ok {
+				return
+			}
+			if msg.Seq <= lastSeq {
+				continue
+			}
+			lastSeq = msg.Seq
+			if !writeSSE(w, "message", msg) {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+func writeSSE(w io.Writer, event string, data any) bool {
+	payload, err := json.Marshal(data)
+	if err != nil {
+		return false
+	}
+	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, payload); err != nil {
+		return false
+	}
+	return true
+}
+
+func (s *Server) validOverlayToken(r *http.Request) bool {
+	expected := s.state.ChatSettings().OverlayToken
+	actual := r.URL.Query().Get("token")
+	if expected == "" || actual == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(actual), []byte(expected)) == 1
+}
+
+func isOverlayPath(path string) bool {
+	return path == "/chat/overlay" || path == "/chat/overlay/events"
+}
+
+func statusOr(status map[string]string, key string) string {
+	if v := status[key]; v != "" {
+		return v
+	}
+	return "disabled"
+}
+
+func overlayURL(r *http.Request, token string) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	} else if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host + "/chat/overlay?token=" + url.QueryEscape(token)
+}

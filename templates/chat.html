@@ -1,0 +1,176 @@
+{{define "body"}}
+<div class="section-header">
+  <h2>Unified chat</h2>
+  <span class="muted" style="font-size:.8rem;">Twitch + YouTube</span>
+</div>
+
+<div class="card card-pad chat-settings">
+  <form method="post" action="/chat/settings">
+    <div class="form-grid">
+      <div class="form-row">
+        <label for="twitch_channel">Twitch channel</label>
+        <input type="text" id="twitch_channel" name="twitch_channel" value="{{.TwitchChannel}}" placeholder="your_channel" autocomplete="off">
+        <p class="field-hint">Public chat is read anonymously. Enter a channel name or Twitch URL.</p>
+      </div>
+      <div class="form-row">
+        <label for="youtube_video">YouTube live video</label>
+        <input type="text" id="youtube_video" name="youtube_video" value="{{.YouTubeVideoID}}" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
+        <p class="field-hint">Paste the live video URL or ID while the stream is live.</p>
+      </div>
+      <div class="form-row">
+        <label for="youtube_api_key">YouTube Data API v3 key</label>
+        <input type="password" id="youtube_api_key" name="youtube_api_key" value="" placeholder="{{if .HasYouTubeAPIKey}}saved — leave blank to keep{{else}}required for YouTube chat{{end}}" autocomplete="off">
+        <p class="field-hint">Live chat polling consumes YouTube Data API quota.</p>
+      </div>
+    </div>
+    <div class="form-actions">
+      <input type="submit" class="primary" value="Save chat settings">
+      {{if .HasYouTubeAPIKey}}
+      <label style="display:flex;align-items:center;gap:.35rem;margin:0;color:var(--text-muted);font-weight:400;">
+        <input type="checkbox" name="clear_api_key" value="1"> Remove saved API key
+      </label>
+      {{end}}
+      <label style="display:flex;align-items:center;gap:.35rem;margin:0;color:var(--text-muted);font-weight:400;">
+        <input type="checkbox" name="regenerate_token" value="1"> Regenerate overlay token
+      </label>
+    </div>
+  </form>
+
+  <p class="field-hint chat-hint" style="margin-top:1rem;">
+    OBS browser source:
+    <code class="kbd" id="overlay-url">{{.OverlayURL}}</code>
+    <button type="button" class="ghost" data-copy="overlay-url">Copy</button>
+  </p>
+</div>
+
+<div class="chat-meta">
+  <span class="chat-source">
+    <span class="chat-chip twitch">Twitch</span>
+    <span class="badge {{if eq .TwitchStatus "connected"}}active{{else}}paused{{end}}" data-chat-status="twitch">{{.TwitchStatus}}</span>
+  </span>
+  <span class="chat-source">
+    <span class="chat-chip youtube">YouTube</span>
+    <span class="badge {{if eq .YouTubeStatus "connected"}}active{{else}}paused{{end}}" data-chat-status="youtube">{{.YouTubeStatus}}</span>
+  </span>
+  <span class="badge paused chat-conn" id="chat-conn">connecting…</span>
+</div>
+
+<div class="chat-log" id="chat-log">
+  <div class="chat-empty" id="chat-empty">
+    No messages yet. Configure a channel above and go live.
+  </div>
+</div>
+
+<script>
+(function () {
+  const log = document.getElementById('chat-log');
+  const conn = document.getElementById('chat-conn');
+  let empty = document.getElementById('chat-empty');
+  let lastSeq = 0;
+
+  function formatTime(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function flag(text) {
+    const el = document.createElement('span');
+    el.className = 'chat-flag';
+    el.textContent = text;
+    return el;
+  }
+
+  function add(m) {
+    if (!m || !m.text) return;
+    if (m.seq && m.seq <= lastSeq) return;
+    if (m.seq) lastSeq = m.seq;
+    if (empty) {
+      empty.remove();
+      empty = null;
+    }
+
+    const row = document.createElement('div');
+    row.className = 'chat-msg';
+
+    const time = document.createElement('span');
+    time.className = 'chat-time';
+    time.textContent = formatTime(m.time);
+
+    const chip = document.createElement('span');
+    chip.className = 'chat-chip ' + (m.platform === 'youtube' ? 'youtube' : 'twitch');
+    chip.textContent = m.platform === 'youtube' ? 'YouTube' : 'Twitch';
+
+    const author = document.createElement('span');
+    author.className = 'chat-author';
+    author.textContent = m.author || 'unknown';
+    if (m.color) author.style.color = m.color;
+
+    const text = document.createElement('span');
+    text.className = 'chat-text';
+    text.textContent = m.text;
+
+    row.append(time, chip, author, document.createTextNode(': '), text);
+    if (m.mod) row.append(flag('mod'));
+    if (m.sub) row.append(flag('sub'));
+
+    log.append(row);
+    while (log.querySelectorAll('.chat-msg').length > 300) {
+      const first = log.querySelector('.chat-msg');
+      if (!first) break;
+      first.remove();
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+
+  const es = new EventSource('/chat/events');
+  es.addEventListener('history', function (e) {
+    try {
+      JSON.parse(e.data || '[]').forEach(add);
+    } catch (_) {}
+  });
+  es.addEventListener('message', function (e) {
+    try {
+      add(JSON.parse(e.data));
+    } catch (_) {}
+  });
+  es.onopen = function () {
+    conn.textContent = 'live';
+    conn.className = 'badge active chat-conn';
+  };
+  es.onerror = function () {
+    conn.textContent = 'reconnecting…';
+    conn.className = 'badge paused chat-conn';
+  };
+
+  function refreshStatus() {
+    fetch('/chat/status', { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (st) {
+        if (!st) return;
+        document.querySelectorAll('[data-chat-status]').forEach(function (el) {
+          const v = st[el.dataset.chatStatus] || 'disabled';
+          el.textContent = v;
+          el.className = 'badge ' + (v === 'connected' ? 'active' : 'paused');
+        });
+      })
+      .catch(function () {});
+  }
+  refreshStatus();
+  setInterval(refreshStatus, 5000);
+
+  document.querySelectorAll('[data-copy]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const el = document.getElementById(btn.dataset.copy);
+      if (!el || !navigator.clipboard) return;
+      navigator.clipboard.writeText(el.textContent.trim()).then(function () {
+        const old = btn.textContent;
+        btn.textContent = 'Copied';
+        setTimeout(function () { btn.textContent = old; }, 1200);
+      }).catch(function () {});
+    });
+  });
+})();
+</script>
+{{end}}
+{{template "base" .}}
