@@ -204,19 +204,32 @@ func CreateConfig() error {
 }
 
 func IsvalidRTMP(s string) bool {
-	lower := strings.ToLower(s)
-	if strings.Contains(s, "|") {
-		log.Println("RMPT entry contains |")
+	if s == "" {
+		log.Println("RTMP entry is empty")
 		return false
 	}
-	if !strings.HasPrefix(lower, "rtmp://") && !strings.HasPrefix(lower, "rtmps://") {
-		log.Println("RTMP entry doesn't have prefix rtmp:// or rtmps://")
+
+	if strings.ContainsAny(s, "|\r\n") {
+		log.Println("RTMP entry contains invalid characters")
 		return false
 	}
-	if _, err := url.Parse(s); err != nil {
-		log.Println("RTMP entry is not a valid url.")
+
+	u, err := url.Parse(s)
+	if err != nil {
+		log.Println("RTMP entry not a valid url")
 		return false
 	}
+
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "rtmp" && scheme != "rtmps" {
+		log.Println("The scheme is not rmtp or rtmps")
+		return false
+	}
+	if u.Hostname() == "" {
+		log.Println("RTMP entry doesn't have a hostname")
+		return false
+	}
+
 	return true
 }
 
