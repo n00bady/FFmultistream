@@ -31,12 +31,13 @@ type Config struct {
 }
 
 type OriginRuntime struct {
-	mu      sync.Mutex
-	origin  Origin
-	cancel  context.CancelFunc
-	running bool
-	done    chan struct{}
-	logs    *ringBuffer
+	mu       sync.Mutex
+	origin   Origin
+	cancel   context.CancelFunc
+	running  bool
+	deleting bool
+	done     chan struct{}
+	logs     *ringBuffer
 }
 
 type AppState struct {
@@ -45,6 +46,7 @@ type AppState struct {
 	order    []string
 	username string
 	password string
+	closed   bool
 }
 
 type ringBuffer struct {

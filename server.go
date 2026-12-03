@@ -545,6 +545,8 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func startErrorCode(err error) string {
 	switch {
+	case errors.Is(err, errShuttingDown):
+		return "shuttingdown"
 	case errors.Is(err, errAlreadyRunning):
 		return "already_running"
 	case errors.Is(err, errNoDestinations):

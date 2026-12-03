@@ -14,6 +14,7 @@ var (
 	errNoEnabled      = errors.New("no enabled destinations")
 	errOriginNotFound = errors.New("origin not found")
 	errDestNotFound   = errors.New("destination not found")
+	errShuttingDown   = errors.New("shutting down")
 )
 
 const originLogBuffer = 500
@@ -148,15 +149,35 @@ func (s *AppState) UpdateOrigin(oid, rtmpURL string) bool {
 	return true
 }
 
+func (rt *OriginRuntime) beginDelete() (context.CancelFunc, <-chan struct{}, bool) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.deleting {
+		return nil, nil, true
+	}
+	rt.deleting = true
+
+	return rt.cancel, rt.done, false
+}
+
 // DeleteOrigin stops the origin if running, then removes it.
 func (s *AppState) DeleteOrigin(oid string) bool {
 	rt, ok := s.lookup(oid)
 	if !ok {
 		return false
 	}
-	if done := rt.stop(); done != nil {
+
+	cancel, done, already := rt.beginDelete()
+	if already {
+		return false
+	}
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
 		<-done
 	}
+
 	s.mu.Lock()
 	delete(s.origins, oid)
 	for i, id := range s.order {
@@ -166,6 +187,7 @@ func (s *AppState) DeleteOrigin(oid string) bool {
 		}
 	}
 	s.mu.Unlock()
+
 	return true
 }
 
@@ -241,12 +263,26 @@ func (s *AppState) OriginRunning(oid string) bool {
 // BeginRun reserves the origin's ffmpeg slot. Returns the build args and a
 // context that is cancelled when Stop is called.
 func (s *AppState) BeginRun(oid string) (context.Context, []string, *ringBuffer, error) {
-	rt, ok := s.lookup(oid)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if s.closed {
+		return nil, nil, nil, errShuttingDown
+	}
+	rt, ok := s.origins[oid]
 	if !ok {
 		return nil, nil, nil, errOriginNotFound
 	}
+
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+
+	if rt.deleting {
+		return nil, nil, nil, errOriginNotFound
+	}
+	if rt.running {
+		return nil, nil, nil, errAlreadyRunning
+	}
 	if rt.running {
 		return nil, nil, nil, errAlreadyRunning
 	}
@@ -256,30 +292,38 @@ func (s *AppState) BeginRun(oid string) (context.Context, []string, *ringBuffer,
 	if enabledCount(rt.origin) == 0 {
 		return nil, nil, nil, errNoEnabled
 	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	rt.cancel = cancel
 	rt.running = true
 	rt.done = make(chan struct{})
+
 	return ctx, buildFFmpegArgs(rt.origin), rt.logs, nil
 }
 
 // CanStart checks whether the origin is in a state where a run can begin.
 func (s *AppState) CanStart(oid string) error {
-	rt, ok := s.lookup(oid)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if s.closed {
+		return errShuttingDown
+	}
+	rt, ok := s.origins[oid]
 	if !ok {
 		return errOriginNotFound
 	}
+
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+
+	if rt.deleting {
+		return errOriginNotFound
+	}
 	if rt.running {
 		return errAlreadyRunning
 	}
-	if len(rt.origin.Destinations) == 0 {
-		return errNoDestinations
-	}
-	if enabledCount(rt.origin) == 0 {
-		return errNoEnabled
-	}
+
 	return nil
 }
 
@@ -299,16 +343,17 @@ func (s *AppState) StopOrigin(oid string) <-chan struct{} {
 	return rt.stop()
 }
 
-// Stop tears down every running origin in parallel and waits for them.
 func (s *AppState) Stop() {
-	s.mu.RLock()
+	s.mu.Lock()
+	s.closed = true
 	dones := make([]<-chan struct{}, 0, len(s.origins))
 	for _, rt := range s.origins {
 		if d := rt.stop(); d != nil {
 			dones = append(dones, d)
 		}
 	}
-	s.mu.RUnlock()
+	s.mu.Unlock()
+
 	var wg sync.WaitGroup
 	for _, d := range dones {
 		wg.Add(1)

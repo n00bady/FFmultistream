@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -49,18 +50,36 @@ func main() {
 	go func() {
 		<-sigChan
 		log.Println("Termination signal received, stopping FFmpeg and shutting down...")
-		state.Stop()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		_ = httpServer.Shutdown(ctx)
+
+		// Stop accepting requests
+		if err := httpServer.Shutdown(ctx); err != nil {
+			log.Println("http server shutdown error: ", err)
+			_ = httpServer.Close()
+		}
+
+		state.Stop()
 	}()
 
-	log.Printf("FFmultistream UI is listening on http://%s", *addr)
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatalf("cannot listen on %s: %v", *addr, err)
+	}
+	defer ln.Close()
+
+	url := "http://" + browserHost(*addr)
+	log.Printf("FFmultistream UI is listening on %s", url)
 	if *openBrowser {
-		tryOpenBrowser("http://" + browserHost(*addr))
+		go func()  {
+			if err := tryOpenBrowser(url); err != nil {
+				log.Printf("could not open browser automatically: %v (visit %s)", err, url)
+			}
+		}()
 	}
 
-	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := httpServer.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("http server error: %v", err)
 	}
 
@@ -88,7 +107,7 @@ func browserHost(addr string) string {
 	return addr
 }
 
-func tryOpenBrowser(url string) {
+func tryOpenBrowser(url string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "linux":
@@ -98,10 +117,13 @@ func tryOpenBrowser(url string) {
 	case "windows":
 		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 	default:
-		return
+		return fmt.Errorf("where excactly are you trying to run this ?")
 	}
 	if err := cmd.Start(); err != nil {
 		log.Printf("could not open browser automatically: %v (visit %s)", err, url)
+		return err
 	}
 	cmd.Wait()
+
+	return nil
 }
