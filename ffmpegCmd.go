@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 )
@@ -57,7 +58,12 @@ func startFFmpeg(appState *AppState, oid string) error {
 
 	log.Printf("ffmpeg [origin=%s] %v", oid, args)
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.Cancel = func() error {
+		if runtime.GOOS == "windows" {
+			return cmd.Process.Kill()
+		}
+		return cmd.Process.Signal(os.Interrupt)
+	}
 
 	stderrPipe, err := cmd.StderrPipe()
 	if err != nil {
