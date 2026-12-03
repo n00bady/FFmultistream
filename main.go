@@ -57,7 +57,7 @@ func main() {
 
 	log.Printf("FFmultistream UI is listening on http://%s", *addr)
 	if *openBrowser {
-		go tryOpenBrowser("http://" + browserHost(*addr))
+		tryOpenBrowser("http://" + browserHost(*addr))
 	}
 
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -103,4 +103,5 @@ func tryOpenBrowser(url string) {
 	if err := cmd.Start(); err != nil {
 		log.Printf("could not open browser automatically: %v (visit %s)", err, url)
 	}
+	cmd.Wait()
 }

@@ -205,6 +205,10 @@ func CreateConfig() error {
 
 func IsvalidRTMP(s string) bool {
 	lower := strings.ToLower(s)
+	if strings.Contains(s, "|") {
+		log.Println("RMPT entry contains |")
+		return false
+	}
 	if !strings.HasPrefix(lower, "rtmp://") && !strings.HasPrefix(lower, "rtmps://") {
 		log.Println("RTMP entry doesn't have prefix rtmp:// or rtmps://")
 		return false
@@ -219,6 +223,10 @@ func IsvalidRTMP(s string) bool {
 func IsvalidKEY(s string) bool {
 	if s == "" {
 		log.Println("Key entry is empty.")
+		return false
+	}
+	if strings.Contains(s, "|") {
+		log.Println("KEY entry contains |")
 		return false
 	}
 	return true
