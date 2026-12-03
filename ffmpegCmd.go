@@ -21,7 +21,7 @@ func buildFFmpegArgs(o Origin) []string {
 		"-timeout", "-1",
 		"-i", o.URL,
 		"-map", "0:v",
-		"-map", "0:a",
+		"-map", "0:a?",
 		"-c:v", "copy",
 		"-c:a", "copy",
 		"-f", "tee",
