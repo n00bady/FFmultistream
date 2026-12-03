@@ -9,16 +9,16 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 )
 
 func buildFFmpegArgs(o Origin) []string {
 	args := []string{
 		"-fflags", "nobuffer",
 		"-flags", "low_delay",
-		"-thread_queue_size", "1024",
 		"-protocol_whitelist", "file,http,https,tcp,tls,rtmp,rtmps,crypto",
 		"-listen", "1",
-		"-timeout", "10",
+		"-timeout", "-1",
 		"-i", o.URL,
 		"-map", "0:v",
 		"-map", "0:a",
@@ -57,6 +57,7 @@ func startFFmpeg(appState *AppState, oid string) error {
 
 	log.Printf("ffmpeg [origin=%s] %v", oid, args)
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 
 	stderrPipe, err := cmd.StderrPipe()
 	if err != nil {
