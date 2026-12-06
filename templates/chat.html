@@ -1,10 +1,11 @@
 {{define "body"}}
-<div class="section-header">
+<div class="section-header chat-section-header">
   <h2>Unified chat</h2>
   <span class="muted" style="font-size:.8rem;">Twitch + YouTube</span>
+  <button type="button" class="chat-settings-toggle" id="chat-settings-toggle" aria-expanded="false" aria-controls="chat-settings-panel">Chat Settings</button>
 </div>
 
-<div class="card card-pad chat-settings">
+<div class="card card-pad chat-settings" id="chat-settings-panel" hidden>
   <form method="post" action="/chat/settings">
     <div class="form-grid">
       <div class="form-row">
@@ -67,6 +68,27 @@
   const conn = document.getElementById('chat-conn');
   let empty = document.getElementById('chat-empty');
   let lastSeq = 0;
+
+  const settingsToggle = document.getElementById('chat-settings-toggle');
+  const settingsPanel = document.getElementById('chat-settings-panel');
+
+  function setSettingsOpen(open) {
+    if (!settingsToggle || !settingsPanel) return;
+    settingsPanel.hidden = !open;
+    settingsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  if (settingsToggle && settingsPanel) {
+    settingsToggle.addEventListener('click', function () {
+      setSettingsOpen(settingsPanel.hidden);
+    });
+    const settingsForm = settingsPanel.querySelector('form');
+    if (settingsForm) {
+      settingsForm.addEventListener('submit', function () {
+        setSettingsOpen(false);
+      });
+    }
+  }
 
   function formatTime(iso) {
     const d = new Date(iso);

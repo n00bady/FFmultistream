@@ -164,6 +164,12 @@ func TestTemplatesRenderChatPages(t *testing.T) {
 	if !bytes.Contains(buf.Bytes(), []byte("Unified chat")) {
 		t.Errorf("chat page missing expected heading")
 	}
+	if !bytes.Contains(buf.Bytes(), []byte(`id="chat-settings-toggle"`)) {
+		t.Errorf("chat page missing settings toggle")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte(`id="chat-settings-panel" hidden`)) {
+		t.Errorf("chat settings panel should start hidden")
+	}
 
 	buf.Reset()
 	if err := tpl.chatOverlay.ExecuteTemplate(&buf, "overlay", chatOverlayView{EventsURL: "/chat/overlay/events?token=abc"}); err != nil {
