@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -133,9 +134,10 @@ func (m *chatManager) Status() map[string]string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make(map[string]string, len(m.status))
-	for k, v := range m.status {
-		out[k] = v
-	}
+	// for k, v := range m.status {
+	// 	out[k] = v
+	// }
+	maps.Copy(out, m.status)
 	return out
 }
 

@@ -110,9 +110,10 @@
     text.className = 'chat-text';
     text.textContent = m.text;
 
-    row.append(time, chip, author, document.createTextNode(': '), text);
-    if (m.mod) row.append(flag('mod'));
-    if (m.sub) row.append(flag('sub'));
+	row.append(time, chip)
+	if (m.mod) row.append(flag('mod'))
+	if (m.sub) row.append(flag('sub'))
+	row.append(author, document.createTextNode(': '), text)
 
     log.append(row);
     while (log.querySelectorAll('.chat-msg').length > 300) {
