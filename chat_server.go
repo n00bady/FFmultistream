@@ -27,6 +27,9 @@ type chatOverlayView struct {
 }
 
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
+	// The page contains the overlay token, so keep it out of shared caches.
+	w.Header().Set("Cache-Control", "no-store")
+
 	cfg := s.state.ChatSettings()
 	status := s.chat.Status()
 
@@ -89,14 +92,17 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 		cfg.OverlayToken = randomHex(24)
 	}
 
-	s.state.UpdateChatSettings(cfg)
-	if err := SaveConfig(s.state.configForSave()); err != nil {
+	// Persist first. If the write fails, leave both the in-memory settings and
+	// the running connectors untouched so they cannot drift from config.toml.
+	toSave := s.state.configForSave()
+	toSave.Chat = cfg
+	if err := SaveConfig(toSave); err != nil {
 		log.Printf("SaveConfig failed: %v", err)
-		s.chat.Restart(cfg)
 		redirectFlash(w, r, "/chat", "err", "save_failed")
 		return
 	}
 
+	s.state.UpdateChatSettings(cfg)
 	s.chat.Restart(cfg)
 	redirectFlash(w, r, "/chat", "msg", "chat_saved")
 }

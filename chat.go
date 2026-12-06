@@ -134,9 +134,6 @@ func (m *chatManager) Status() map[string]string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make(map[string]string, len(m.status))
-	// for k, v := range m.status {
-	// 	out[k] = v
-	// }
 	maps.Copy(out, m.status)
 	return out
 }
@@ -251,10 +248,13 @@ func (m *chatManager) runTwitch(ctx context.Context, channel string) {
 }
 
 func (m *chatManager) twitchSession(ctx context.Context, channel string) (bool, error) {
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	conn, err := tls.DialWithDialer(dialer, "tcp", twitchIRCHost, &tls.Config{
-		ServerName: "irc.chat.twitch.tv",
-	})
+	dialer := &tls.Dialer{
+		NetDialer: &net.Dialer{Timeout: 10 * time.Second},
+		Config:    &tls.Config{ServerName: "irc.chat.twitch.tv"},
+	}
+	// DialContext lets Stop/Restart and shutdown interrupt a pending dial
+	// instead of blocking for the full dial timeout.
+	conn, err := dialer.DialContext(ctx, "tcp", twitchIRCHost)
 	if err != nil {
 		return false, err
 	}
