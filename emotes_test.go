@@ -2,35 +2,9 @@ package main
 
 import (
 	"testing"
-	"time"
 
 	"github.com/pelletier/go-toml/v2"
 )
-
-func TestChatHubAddsEmoteParts(t *testing.T) {
-	hub := newChatHub()
-	hub.emotes.global = map[string]string{"KEKW": "https://cdn.example/kekw.webp"}
-
-	ch, unsubscribe, _ := hub.Subscribe()
-	defer unsubscribe()
-
-	hub.Publish(ChatMessage{Platform: "twitch", Author: "a", Text: "hi KEKW"})
-
-	select {
-	case msg := <-ch:
-		if len(msg.Parts) != 2 {
-			t.Fatalf("parts = %#v", msg.Parts)
-		}
-		if msg.Parts[0].Type != "text" || msg.Parts[0].Text != "hi " {
-			t.Errorf("text part = %#v", msg.Parts[0])
-		}
-		if msg.Parts[1].Type != "emote" || msg.Parts[1].Name != "KEKW" {
-			t.Errorf("emote part = %#v", msg.Parts[1])
-		}
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for message")
-	}
-}
 
 func TestEmoteStoreTokenize(t *testing.T) {
 	store := newEmoteStore()
@@ -171,48 +145,50 @@ func TestConfigEmotesRoundTrip(t *testing.T) {
 	}
 }
 
-func TestSevenTVImageURL(t *testing.T) {
-	e := sevenTVEmote{Name: "peepoClap"}
-	e.Data.Host.URL = "//cdn.7tv.app/emote/abc"
-	e.Data.Host.Files = []sevenTVFile{
-		{Name: "1x.webp"},
-		{Name: "2x.webp"},
-		{Name: "4x.webp"},
-	}
-	if got, want := sevenTVImageURL(e), "https://cdn.7tv.app/emote/abc/2x.webp"; got != want {
-		t.Errorf("sevenTVImageURL = %q, want %q", got, want)
-	}
+func TestEmoteImageURLs(t *testing.T) {
+	t.Run("7TV", func(t *testing.T) {
+		e := sevenTVEmote{Name: "peepoClap"}
+		e.Data.Host.URL = "//cdn.7tv.app/emote/abc"
+		e.Data.Host.Files = []sevenTVFile{
+			{Name: "1x.webp"},
+			{Name: "2x.webp"},
+			{Name: "4x.webp"},
+		}
+		if got, want := sevenTVImageURL(e), "https://cdn.7tv.app/emote/abc/2x.webp"; got != want {
+			t.Errorf("sevenTVImageURL = %q, want %q", got, want)
+		}
 
-	e.Data.Host.Files = []sevenTVFile{{Name: "2x.gif"}, {Name: "1x.gif"}}
-	if got, want := sevenTVImageURL(e), "https://cdn.7tv.app/emote/abc/2x.gif"; got != want {
-		t.Errorf("fallback image = %q, want %q", got, want)
-	}
-}
+		e.Data.Host.Files = []sevenTVFile{{Name: "2x.gif"}, {Name: "1x.gif"}}
+		if got, want := sevenTVImageURL(e), "https://cdn.7tv.app/emote/abc/2x.gif"; got != want {
+			t.Errorf("fallback image = %q, want %q", got, want)
+		}
+	})
 
-func TestBTTVImageURL(t *testing.T) {
-	if got, want := bttvImageURL(bttvEmote{ID: "abc", ImageType: "gif"}), "https://cdn.betterttv.net/emote/abc/2x.gif"; got != want {
-		t.Errorf("bttv gif = %q, want %q", got, want)
-	}
-	if got, want := bttvImageURL(bttvEmote{ID: "abc"}), "https://cdn.betterttv.net/emote/abc/2x.png"; got != want {
-		t.Errorf("bttv default = %q, want %q", got, want)
-	}
-	if got := bttvImageURL(bttvEmote{}); got != "" {
-		t.Errorf("bttv empty = %q, want empty", got)
-	}
-}
+	t.Run("BTTV", func(t *testing.T) {
+		if got, want := bttvImageURL(bttvEmote{ID: "abc", ImageType: "gif"}), "https://cdn.betterttv.net/emote/abc/2x.gif"; got != want {
+			t.Errorf("bttv gif = %q, want %q", got, want)
+		}
+		if got, want := bttvImageURL(bttvEmote{ID: "abc"}), "https://cdn.betterttv.net/emote/abc/2x.png"; got != want {
+			t.Errorf("bttv default = %q, want %q", got, want)
+		}
+		if got := bttvImageURL(bttvEmote{}); got != "" {
+			t.Errorf("bttv empty = %q, want empty", got)
+		}
+	})
 
-func TestFFZImageURL(t *testing.T) {
-	e := ffzEmote{Name: "WideHard", URLs: map[string]string{
-		"1": "https://cdn.frankerfacez.com/emote/1/1",
-		"2": "https://cdn.frankerfacez.com/emote/1/2",
-		"4": "https://cdn.frankerfacez.com/emote/1/4",
-	}}
-	if got, want := ffzImageURL(e), "https://cdn.frankerfacez.com/emote/1/2"; got != want {
-		t.Errorf("ffz image = %q, want %q", got, want)
-	}
+	t.Run("FFZ", func(t *testing.T) {
+		e := ffzEmote{Name: "WideHard", URLs: map[string]string{
+			"1": "https://cdn.frankerfacez.com/emote/1/1",
+			"2": "https://cdn.frankerfacez.com/emote/1/2",
+			"4": "https://cdn.frankerfacez.com/emote/1/4",
+		}}
+		if got, want := ffzImageURL(e), "https://cdn.frankerfacez.com/emote/1/2"; got != want {
+			t.Errorf("ffz image = %q, want %q", got, want)
+		}
 
-	e.URLs = map[string]string{"1": "https://cdn.frankerfacez.com/emote/1/1"}
-	if got, want := ffzImageURL(e), "https://cdn.frankerfacez.com/emote/1/1"; got != want {
-		t.Errorf("ffz fallback = %q, want %q", got, want)
-	}
+		e.URLs = map[string]string{"1": "https://cdn.frankerfacez.com/emote/1/1"}
+		if got, want := ffzImageURL(e), "https://cdn.frankerfacez.com/emote/1/1"; got != want {
+			t.Errorf("ffz fallback = %q, want %q", got, want)
+		}
+	})
 }

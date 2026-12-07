@@ -145,7 +145,8 @@ func TestChatHubHistoryAndSubscription(t *testing.T) {
 		}
 	}
 
-	_, _, history = hub.Subscribe()
+	_, unsubscribeHistory, history := hub.Subscribe()
+	defer unsubscribeHistory()
 	if len(history) != 2 {
 		t.Fatalf("history length = %d, want 2", len(history))
 	}
