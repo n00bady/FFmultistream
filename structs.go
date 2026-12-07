@@ -37,6 +37,7 @@ type ChatConfig struct {
 	YouTubeVideoID string `toml:"YouTubeVideoID"`
 	YouTubeAPIKey  string `toml:"YouTubeAPIKey"`
 	OverlayToken   string `toml:"OverlayToken"`
+	OverlayTheme   string `toml:"OverlayTheme"`
 }
 
 type OriginRuntime struct {

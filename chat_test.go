@@ -29,6 +29,31 @@ func TestNormalizeTwitchChannel(t *testing.T) {
 	}
 }
 
+func TestOverlayTheme(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", "default"},
+		{"default", "default"},
+		{"BUBBLES", "bubbles"},
+		{" terminal ", "terminal"},
+		{"unknown", "default"},
+	}
+	for _, c := range cases {
+		if got := normalizeOverlayTheme(c.in); got != c.want {
+			t.Errorf("normalizeOverlayTheme(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+
+	if !validOverlayTheme("") || !validOverlayTheme("bubbles") || !validOverlayTheme("terminal") || !validOverlayTheme("default") {
+		t.Error("expected known themes to be valid")
+	}
+	if validOverlayTheme("unknown") {
+		t.Error("unknown theme should be invalid")
+	}
+}
+
 func TestNormalizeYouTubeVideoID(t *testing.T) {
 	const id = "dQw4w9WgXcQ"
 	cases := []struct {
@@ -155,6 +180,7 @@ func TestTemplatesRenderChatPages(t *testing.T) {
 		baseView:      baseView{NavActive: "chat"},
 		TwitchChannel: "chan",
 		OverlayURL:    "http://example.test/chat/overlay?token=abc",
+		OverlayTheme:  "default",
 		TwitchStatus:  "connected",
 		YouTubeStatus: "disabled",
 	}
@@ -173,15 +199,38 @@ func TestTemplatesRenderChatPages(t *testing.T) {
 	if !bytes.Contains(buf.Bytes(), []byte(`id="chat-jump" hidden`)) {
 		t.Errorf("chat auto-scroll button should start hidden")
 	}
+	if !bytes.Contains(buf.Bytes(), []byte(`name="overlay_theme"`)) {
+		t.Errorf("chat page missing overlay theme selector")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte(`value="default" selected`)) {
+		t.Errorf("chat page should preselect the active overlay theme")
+	}
 
 	buf.Reset()
-	if err := tpl.chatOverlay.ExecuteTemplate(&buf, "overlay", chatOverlayView{EventsURL: "/chat/overlay/events?token=abc"}); err != nil {
+	if err := tpl.chatOverlay.ExecuteTemplate(&buf, "overlay", chatOverlayView{EventsURL: "/chat/overlay/events?token=abc", Theme: "bubbles"}); err != nil {
 		t.Fatalf("render overlay: %v", err)
 	}
 	// html/template JS-escapes the URL inside the string literal, so assert
 	// on the stable pieces rather than the raw path.
 	if !bytes.Contains(buf.Bytes(), []byte("EventSource")) || !bytes.Contains(buf.Bytes(), []byte("abc")) {
 		t.Errorf("overlay page missing events URL wiring")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte(`class="theme-bubbles"`)) {
+		t.Errorf("overlay page missing bubbles theme class")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("Comic+Neue")) {
+		t.Errorf("overlay page missing Comic Neue font")
+	}
+
+	buf.Reset()
+	if err := tpl.chatOverlay.ExecuteTemplate(&buf, "overlay", chatOverlayView{EventsURL: "/chat/overlay/events?token=abc", Theme: "terminal"}); err != nil {
+		t.Fatalf("render overlay: %v", err)
+	}
+	if !bytes.Contains(buf.Bytes(), []byte(`class="theme-terminal"`)) {
+		t.Errorf("overlay page missing terminal theme class")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("JetBrains+Mono")) {
+		t.Errorf("overlay page missing JetBrains Mono font")
 	}
 }
 

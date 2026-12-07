@@ -23,6 +23,15 @@
         <input type="password" id="youtube_api_key" name="youtube_api_key" value="" placeholder="{{if .HasYouTubeAPIKey}}saved — leave blank to keep{{else}}required for YouTube chat{{end}}" autocomplete="off">
         <p class="field-hint">Live chat polling consumes YouTube Data API quota.</p>
       </div>
+      <div class="form-row">
+        <label for="overlay_theme">OBS overlay theme</label>
+        <select id="overlay_theme" name="overlay_theme">
+          <option value="default" {{if eq .OverlayTheme "default"}}selected{{end}}>Default</option>
+          <option value="bubbles" {{if eq .OverlayTheme "bubbles"}}selected{{end}}>Bubbles</option>
+          <option value="terminal" {{if eq .OverlayTheme "terminal"}}selected{{end}}>Terminal</option>
+        </select>
+        <p class="field-hint">Reload the OBS browser source after changing the theme.</p>
+      </div>
     </div>
     <div class="form-actions">
       <input type="submit" class="primary" value="Save chat settings">

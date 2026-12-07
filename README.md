@@ -33,12 +33,13 @@ The **Chat** tab combines Twitch and YouTube live chat in one feed, with each me
 - **Twitch**: enter a channel name (or a `twitch.tv` URL). Public chat is read anonymously over IRC, so no Twitch login or token is needed.
 - **YouTube**: enter the live video URL/ID and a **YouTube Data API v3** key. Enable the *YouTube Data API v3* in Google Cloud and create an API key. The key is stored in `config.toml`; chat polling consumes API quota.
 - YouTube chat only works while the video is live and its live chat is available.
-- Connection state for each source is shown above the feed. Changing the settings restarts the connectors immediately.
+- Connection state for each source is shown above the feed. Changing a source restarts the connectors immediately; overlay-only changes do not.
 
 #### OBS browser source
-1. Open **Chat** and copy the **OBS browser source** URL shown in the settings card.
+1. Open **Chat**, click **Chat Settings**, and copy the **OBS browser source** URL.
 2. In OBS, add a **Browser** source and paste the URL.
-3. Set the width/height to your canvas and leave the background transparent. Messages render bottom-up with a platform chip and are capped at the most recent 15.
+3. Set the width/height to your canvas and leave the background transparent. Messages render bottom-up with the labels and author on one line and the message below, capped at the most recent 15.
+4. Choose an **OBS overlay theme**: **Default**, **Chat bubbles**, or **Linux terminal**. Reload the browser source after changing it. The bubble and terminal themes load free fonts from Google Fonts and fall back to system fonts when offline.
 
 The overlay URL contains a random token, so it works without logging in to the web UI. Use **Regenerate overlay token** to invalidate old URLs. Backlog messages from YouTube are suppressed on the overlay so going live does not dump old chat on screen.
 

@@ -167,13 +167,19 @@ func ensureCredentials(cfg *Config) bool {
 }
 
 // ensureChatConfig generates a stable token used to authorize the public
-// OBS overlay without exposing the rest of the UI.
+// OBS overlay without exposing the rest of the UI, and fills in defaults for
+// newer chat settings.
 func ensureChatConfig(cfg *Config) bool {
+	changed := false
 	if cfg.Chat.OverlayToken == "" {
 		cfg.Chat.OverlayToken = randomHex(24)
-		return true
+		changed = true
 	}
-	return false
+	if cfg.Chat.OverlayTheme == "" {
+		cfg.Chat.OverlayTheme = "default"
+		changed = true
+	}
+	return changed
 }
 
 func randomHex(n int) string {
@@ -202,7 +208,7 @@ func CreateConfig() error {
 				{RTMP: "rtmp://live.twitch.tv/app", Key: "twitch_key", Enabled: true},
 			},
 		}},
-		Chat: ChatConfig{OverlayToken: randomHex(24)},
+		Chat: ChatConfig{OverlayToken: randomHex(24), OverlayTheme: "default"},
 	}
 
 	b, err := toml.Marshal(cfg)

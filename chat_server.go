@@ -18,12 +18,14 @@ type chatView struct {
 	YouTubeVideoID   string
 	HasYouTubeAPIKey bool
 	OverlayURL       string
+	OverlayTheme     string
 	TwitchStatus     string
 	YouTubeStatus    string
 }
 
 type chatOverlayView struct {
 	EventsURL string
+	Theme     string
 }
 
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
@@ -41,6 +43,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		YouTubeVideoID:   cfg.YouTubeVideoID,
 		HasYouTubeAPIKey: cfg.YouTubeAPIKey != "",
 		OverlayURL:       overlayURL(r, cfg.OverlayToken),
+		OverlayTheme:     normalizeOverlayTheme(cfg.OverlayTheme),
 		TwitchStatus:     statusOr(status, "twitch"),
 		YouTubeStatus:    statusOr(status, "youtube"),
 	})
@@ -52,7 +55,8 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cfg := s.state.ChatSettings()
+	current := s.state.ChatSettings()
+	cfg := current
 
 	twitchRaw := strings.TrimSpace(r.PostFormValue("twitch_channel"))
 	if twitchRaw == "" {
@@ -88,6 +92,13 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	themeRaw := r.PostFormValue("overlay_theme")
+	if !validOverlayTheme(themeRaw) {
+		redirectFlash(w, r, "/chat", "err", "invalid_theme")
+		return
+	}
+	cfg.OverlayTheme = normalizeOverlayTheme(themeRaw)
+
 	if r.PostFormValue("regenerate_token") != "" || cfg.OverlayToken == "" {
 		cfg.OverlayToken = randomHex(24)
 	}
@@ -103,7 +114,13 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.state.UpdateChatSettings(cfg)
-	s.chat.Restart(cfg)
+	// Theme and token changes only affect the overlay page; keep the live chat
+	// connectors running unless a source actually changed.
+	if cfg.TwitchChannel != current.TwitchChannel ||
+		cfg.YouTubeVideoID != current.YouTubeVideoID ||
+		cfg.YouTubeAPIKey != current.YouTubeAPIKey {
+		s.chat.Restart(cfg)
+	}
 	redirectFlash(w, r, "/chat", "msg", "chat_saved")
 }
 
@@ -119,6 +136,7 @@ func (s *Server) handleChatOverlay(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	data := chatOverlayView{
 		EventsURL: "/chat/overlay/events?token=" + url.QueryEscape(cfg.OverlayToken),
+		Theme:     normalizeOverlayTheme(cfg.OverlayTheme),
 	}
 	if err := s.tpl.chatOverlay.ExecuteTemplate(w, "overlay", data); err != nil {
 		log.Printf("template render error (chat overlay): %v", err)
@@ -216,6 +234,32 @@ func (s *Server) validOverlayToken(r *http.Request) bool {
 
 func isOverlayPath(path string) bool {
 	return path == "/chat/overlay" || path == "/chat/overlay/events"
+}
+
+var overlayThemes = map[string]struct{}{
+	"default":  {},
+	"bubbles":  {},
+	"terminal": {},
+}
+
+// normalizeOverlayTheme maps unknown or empty values to the default theme.
+func normalizeOverlayTheme(raw string) string {
+	theme := strings.ToLower(strings.TrimSpace(raw))
+	if _, ok := overlayThemes[theme]; ok {
+		return theme
+	}
+	return "default"
+}
+
+// validOverlayTheme reports whether raw is an allowed theme. An empty value is
+// accepted and treated as the default for older forms or configs.
+func validOverlayTheme(raw string) bool {
+	theme := strings.ToLower(strings.TrimSpace(raw))
+	if theme == "" {
+		return true
+	}
+	_, ok := overlayThemes[theme]
+	return ok
 }
 
 func statusOr(status map[string]string, key string) string {
