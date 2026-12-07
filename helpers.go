@@ -179,6 +179,10 @@ func ensureChatConfig(cfg *Config) bool {
 		cfg.Chat.OverlayTheme = "default"
 		changed = true
 	}
+	if cfg.Chat.Emotes == nil {
+		cfg.Chat.Emotes = &EmoteConfig{SevenTV: true, BTTV: true, FFZ: true}
+		changed = true
+	}
 	return changed
 }
 
@@ -208,7 +212,11 @@ func CreateConfig() error {
 				{RTMP: "rtmp://live.twitch.tv/app", Key: "twitch_key", Enabled: true},
 			},
 		}},
-		Chat: ChatConfig{OverlayToken: randomHex(24), OverlayTheme: "default"},
+		Chat: ChatConfig{
+			OverlayToken: randomHex(24),
+			OverlayTheme: "default",
+			Emotes:       &EmoteConfig{SevenTV: true, BTTV: true, FFZ: true},
+		},
 	}
 
 	b, err := toml.Marshal(cfg)

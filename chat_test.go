@@ -181,6 +181,9 @@ func TestTemplatesRenderChatPages(t *testing.T) {
 		TwitchChannel: "chan",
 		OverlayURL:    "http://example.test/chat/overlay?token=abc",
 		OverlayTheme:  "default",
+		Emote7TV:      true,
+		EmoteBTTV:     true,
+		EmoteFFZ:      false,
 		TwitchStatus:  "connected",
 		YouTubeStatus: "disabled",
 	}
@@ -204,6 +207,17 @@ func TestTemplatesRenderChatPages(t *testing.T) {
 	}
 	if !bytes.Contains(buf.Bytes(), []byte(`value="default" selected`)) {
 		t.Errorf("chat page should preselect the active overlay theme")
+	}
+	for _, name := range []string{"emotes_7tv", "emotes_bttv", "emotes_ffz"} {
+		if !bytes.Contains(buf.Bytes(), []byte(`name="`+name+`"`)) {
+			t.Errorf("chat page missing %s checkbox", name)
+		}
+	}
+	if !bytes.Contains(buf.Bytes(), []byte(`name="emotes_7tv" value="1" checked`)) {
+		t.Errorf("chat page should check the enabled 7TV emote toggle")
+	}
+	if bytes.Contains(buf.Bytes(), []byte(`name="emotes_ffz" value="1" checked`)) {
+		t.Errorf("chat page should not check the disabled FFZ emote toggle")
 	}
 
 	buf.Reset()
@@ -231,6 +245,9 @@ func TestTemplatesRenderChatPages(t *testing.T) {
 	}
 	if !bytes.Contains(buf.Bytes(), []byte("JetBrains+Mono")) {
 		t.Errorf("overlay page missing JetBrains Mono font")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("m.parts")) {
+		t.Errorf("overlay page missing inline emote rendering")
 	}
 }
 

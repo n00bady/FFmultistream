@@ -27,19 +27,30 @@ const (
 	youtubeAPIBase  = "https://www.googleapis.com/youtube/v3"
 )
 
+// ChatPart is a run of message text or an inline emote image. Messages are
+// split on the server so both the authenticated chat page and the public OBS
+// overlay render emotes without downloading an emote map.
+type ChatPart struct {
+	Type string `json:"type"`
+	Text string `json:"text,omitempty"`
+	URL  string `json:"url,omitempty"`
+	Name string `json:"name,omitempty"`
+}
+
 // ChatMessage is one rendered chat line. Seq is assigned by the hub and is
 // used by the browser to drop duplicates when a history snapshot overlaps the
 // live stream.
 type ChatMessage struct {
-	Seq      uint64 `json:"seq"`
-	Platform string `json:"platform"`
-	Author   string `json:"author"`
-	Text     string `json:"text"`
-	Color    string `json:"color,omitempty"`
-	Time     string `json:"time"`
-	Mod      bool   `json:"mod,omitempty"`
-	Sub      bool   `json:"sub,omitempty"`
-	History  bool   `json:"history,omitempty"`
+	Seq      uint64     `json:"seq"`
+	Platform string     `json:"platform"`
+	Author   string     `json:"author"`
+	Text     string     `json:"text"`
+	Parts    []ChatPart `json:"parts,omitempty"`
+	Color    string     `json:"color,omitempty"`
+	Time     string     `json:"time"`
+	Mod      bool       `json:"mod,omitempty"`
+	Sub      bool       `json:"sub,omitempty"`
+	History  bool       `json:"history,omitempty"`
 }
 
 // chatHub fans messages out to connected SSE clients and keeps a short
@@ -49,12 +60,14 @@ type chatHub struct {
 	seq    uint64
 	recent []ChatMessage
 	subs   map[chan ChatMessage]struct{}
+	emotes *emoteStore
 }
 
 func newChatHub() *chatHub {
 	return &chatHub{
 		recent: make([]ChatMessage, 0, chatHistorySize),
 		subs:   make(map[chan ChatMessage]struct{}),
+		emotes: newEmoteStore(),
 	}
 }
 
@@ -62,6 +75,10 @@ func newChatHub() *chatHub {
 // it to subscribers. A slow subscriber is skipped rather than blocking the
 // chat connectors.
 func (h *chatHub) Publish(msg ChatMessage) {
+	if msg.Parts == nil {
+		msg.Parts = h.emotes.tokenize(msg.Text)
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -108,6 +125,7 @@ type chatManager struct {
 
 	lifecycleMu sync.Mutex
 	cancel      context.CancelFunc
+	ctx         context.Context
 	wg          sync.WaitGroup
 
 	mu     sync.Mutex
@@ -163,15 +181,19 @@ func (m *chatManager) stopLocked() {
 		m.cancel()
 		m.cancel = nil
 	}
+	m.ctx = nil
 }
 
 func (m *chatManager) startLocked(cfg ChatConfig) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
+	m.ctx = ctx
 
 	m.mu.Lock()
 	m.status = map[string]string{"twitch": "disabled", "youtube": "disabled"}
 	m.mu.Unlock()
+
+	gen := m.startEmotesLocked(ctx, cfg, true)
 
 	if raw := strings.TrimSpace(cfg.TwitchChannel); raw != "" {
 		if channel := normalizeTwitchChannel(raw); channel == "" {
@@ -181,7 +203,7 @@ func (m *chatManager) startLocked(cfg ChatConfig) {
 			m.wg.Add(1)
 			go func() {
 				defer m.wg.Done()
-				m.runTwitch(ctx, channel)
+				m.runTwitch(ctx, channel, gen)
 			}()
 		}
 	}
@@ -221,10 +243,10 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 // Twitch IRC (anonymous read-only)
 // ---------------------------------------------------------------------------
 
-func (m *chatManager) runTwitch(ctx context.Context, channel string) {
+func (m *chatManager) runTwitch(ctx context.Context, channel string, gen uint64) {
 	backoff := time.Second
 	for ctx.Err() == nil {
-		connected, err := m.twitchSession(ctx, channel)
+		connected, err := m.twitchSession(ctx, channel, gen)
 		if ctx.Err() != nil {
 			return
 		}
@@ -247,7 +269,7 @@ func (m *chatManager) runTwitch(ctx context.Context, channel string) {
 	}
 }
 
-func (m *chatManager) twitchSession(ctx context.Context, channel string) (bool, error) {
+func (m *chatManager) twitchSession(ctx context.Context, channel string, gen uint64) (bool, error) {
 	dialer := &tls.Dialer{
 		NetDialer: &net.Dialer{Timeout: 10 * time.Second},
 		Config:    &tls.Config{ServerName: "irc.chat.twitch.tv"},
@@ -305,6 +327,10 @@ func (m *chatManager) twitchSession(ctx context.Context, channel string) (bool, 
 		case "366": // end of NAMES: the channel join completed
 			connected = true
 			m.setStatus("twitch", "connected")
+		case "ROOMSTATE":
+			// The channel's numeric Twitch ID is needed by the 7TV and BTTV
+			// APIs. ROOMSTATE carries it once we have joined.
+			m.noteTwitchChannelID(ctx, gen, tags)
 		case "RECONNECT":
 			return connected, errors.New("twitch requested a reconnect")
 		case "NOTICE":
@@ -320,6 +346,9 @@ func (m *chatManager) twitchSession(ctx context.Context, channel string) (bool, 
 			if len(params) < 2 {
 				continue
 			}
+			// Twitch does not always send ROOMSTATE to anonymous readers, but
+			// every PRIVMSG carries the same room-id tag.
+			m.noteTwitchChannelID(ctx, gen, tags)
 			author := tags["display-name"]
 			if author == "" {
 				author = ircNick(prefix)

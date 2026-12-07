@@ -33,7 +33,8 @@ The **Chat** tab combines Twitch and YouTube live chat in one feed, with each me
 - **Twitch**: enter a channel name (or a `twitch.tv` URL). Public chat is read anonymously over IRC, so no Twitch login or token is needed.
 - **YouTube**: enter the live video URL/ID and a **YouTube Data API v3** key. Enable the *YouTube Data API v3* in Google Cloud and create an API key. The key is stored in `config.toml`; chat polling consumes API quota.
 - YouTube chat only works while the video is live and its live chat is available.
-- Connection state for each source is shown above the feed. Changing a source restarts the connectors immediately; overlay-only changes do not.
+- **Emotes**: enable 7TV, BTTV and/or FFZ under **Chat Settings**. Global and channel emotes are matched in both the chat feed and the OBS overlay. 7TV and BTTV channel emotes are loaded once Twitch connects and reports the channel ID; FFZ uses the same lookup endpoint.
+- Connection state for each source is shown above the feed. Changing a source restarts the connectors immediately; overlay-only and emote-toggle changes do not.
 
 #### OBS browser source
 1. Open **Chat**, click **Chat Settings**, and copy the **OBS browser source** URL.

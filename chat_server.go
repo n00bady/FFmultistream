@@ -19,6 +19,9 @@ type chatView struct {
 	HasYouTubeAPIKey bool
 	OverlayURL       string
 	OverlayTheme     string
+	Emote7TV         bool
+	EmoteBTTV        bool
+	EmoteFFZ         bool
 	TwitchStatus     string
 	YouTubeStatus    string
 }
@@ -44,6 +47,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		HasYouTubeAPIKey: cfg.YouTubeAPIKey != "",
 		OverlayURL:       overlayURL(r, cfg.OverlayToken),
 		OverlayTheme:     normalizeOverlayTheme(cfg.OverlayTheme),
+		Emote7TV:         cfg.Emote7TVEnabled(),
+		EmoteBTTV:        cfg.EmoteBTTVEnabled(),
+		EmoteFFZ:         cfg.EmoteFFZEnabled(),
 		TwitchStatus:     statusOr(status, "twitch"),
 		YouTubeStatus:    statusOr(status, "youtube"),
 	})
@@ -99,6 +105,12 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg.OverlayTheme = normalizeOverlayTheme(themeRaw)
 
+	cfg.Emotes = &EmoteConfig{
+		SevenTV: r.PostFormValue("emotes_7tv") != "",
+		BTTV:    r.PostFormValue("emotes_bttv") != "",
+		FFZ:     r.PostFormValue("emotes_ffz") != "",
+	}
+
 	if r.PostFormValue("regenerate_token") != "" || cfg.OverlayToken == "" {
 		cfg.OverlayToken = randomHex(24)
 	}
@@ -114,12 +126,20 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.state.UpdateChatSettings(cfg)
-	// Theme and token changes only affect the overlay page; keep the live chat
-	// connectors running unless a source actually changed.
-	if cfg.TwitchChannel != current.TwitchChannel ||
+	// Theme and token changes only affect the overlay page; emote toggles just
+	// reload the emote maps. Only a source change needs to restart the
+	// connectors.
+	sourceChanged := cfg.TwitchChannel != current.TwitchChannel ||
 		cfg.YouTubeVideoID != current.YouTubeVideoID ||
-		cfg.YouTubeAPIKey != current.YouTubeAPIKey {
+		cfg.YouTubeAPIKey != current.YouTubeAPIKey
+	emoteChanged := cfg.Emote7TVEnabled() != current.Emote7TVEnabled() ||
+		cfg.EmoteBTTVEnabled() != current.EmoteBTTVEnabled() ||
+		cfg.EmoteFFZEnabled() != current.EmoteFFZEnabled()
+	switch {
+	case sourceChanged:
 		s.chat.Restart(cfg)
+	case emoteChanged:
+		s.chat.RefreshEmotes(cfg)
 	}
 	redirectFlash(w, r, "/chat", "msg", "chat_saved")
 }

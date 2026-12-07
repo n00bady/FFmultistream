@@ -55,6 +55,12 @@
     gap: 6px;
   }
   .msg-text { overflow-wrap: anywhere; }
+  .emote {
+    height: 1.5em;
+    width: auto;
+    vertical-align: middle;
+    margin: 0 1px;
+  }
   .chip {
     display: inline-block;
     font-size: .58em;
@@ -106,6 +112,7 @@
   body.theme-bubbles .msg.twitch { background: #f3ecff; border-color: #d9c7ff; }
   body.theme-bubbles .msg.youtube { background: #ffecec; border-color: #ffc9c9; }
   body.theme-bubbles .msg-head { gap: 5px; }
+  body.theme-bubbles .emote { height: 1.65em; }
   body.theme-bubbles .author { color: #1f1f24 !important; }
   body.theme-bubbles .msg-text { color: #24202b; }
   body.theme-bubbles .flag {
@@ -171,6 +178,32 @@
     return el;
   }
 
+  function emoteImg(part) {
+    const img = document.createElement('img');
+    img.className = 'emote';
+    img.src = part.url;
+    img.alt = part.name || '';
+    img.title = part.name || '';
+    img.addEventListener('error', function () {
+      img.replaceWith(document.createTextNode(part.name || ''));
+    });
+    return img;
+  }
+
+  function renderText(el, m) {
+    if (Array.isArray(m.parts) && m.parts.length) {
+      m.parts.forEach(function (part) {
+        if (part.type === 'emote' && part.url) {
+          el.append(emoteImg(part));
+        } else if (part.text) {
+          el.append(document.createTextNode(part.text));
+        }
+      });
+      return;
+    }
+    el.textContent = m.text || '';
+  }
+
   function add(m) {
     if (!m || !m.text) return;
     if (m.history) return;
@@ -195,7 +228,7 @@
 
     const text = document.createElement('div');
     text.className = 'msg-text';
-    text.textContent = m.text;
+    renderText(text, m);
 
     head.append(chip);
     if (m.mod) head.append(flag('mod'));

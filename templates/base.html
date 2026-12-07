@@ -379,6 +379,16 @@
     grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
     gap: 1rem;
   }
+  .chat-emote-toggles { display: flex; flex-wrap: wrap; gap: .45rem 1rem; padding-top: .3rem; }
+  .chat-emote-toggles label {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    margin: 0;
+    font-weight: 400;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
   .chat-meta {
     display: flex;
     flex-wrap: wrap;
@@ -445,6 +455,7 @@
   .chat-chip.youtube { background: rgba(255, 0, 0, .14); color: #ff7b7b; border-color: rgba(255, 0, 0, .35); }
   .chat-author { font-weight: 600; flex-shrink: 0; }
   .chat-text { overflow-wrap: anywhere; min-width: 0; }
+  .chat-emote { height: 1.55em; width: auto; vertical-align: middle; margin: 0 1px; }
   .chat-flag {
     flex-shrink: 0;
     font-size: .62rem;
