@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -120,6 +122,47 @@ func TestParseIRCLineEscapes(t *testing.T) {
 	tags, _, _, _ = parseIRCLine(`@x=a\sb\:c IGNORED`)
 	if tags["x"] != "a b;c" {
 		t.Errorf("escaped tag = %q, want %q", tags["x"], "a b;c")
+	}
+}
+
+func TestIRCNick(t *testing.T) {
+	cases := map[string]string{
+		"alice!alice@alice.tmi.twitch.tv": "alice",
+		"bob":                             "bob",
+		"":                                "",
+	}
+	for prefix, want := range cases {
+		if got := ircNick(prefix); got != want {
+			t.Errorf("ircNick(%q) = %q, want %q", prefix, got, want)
+		}
+	}
+}
+
+func TestRedactAPIKey(t *testing.T) {
+	const key = "abc/def+ghi"
+	errText := "Get \"https://www.googleapis.com/youtube/v3/liveChat/messages?key=" + url.QueryEscape(key) + "\": dial failed"
+	got := redactAPIkey(errText, key)
+	if strings.Contains(got, key) || strings.Contains(got, url.QueryEscape(key)) {
+		t.Fatalf("API key was not redacted: %q", got)
+	}
+	if !strings.Contains(got, "[REDACTED_API_KEY]") {
+		t.Fatalf("redaction marker missing: %q", got)
+	}
+}
+
+func TestMarkYouTubeSeen(t *testing.T) {
+	m := newChatManager(newChatHub())
+	if !m.markYouTubeSeen("video", "message-1") {
+		t.Fatal("first sighting should be new")
+	}
+	if m.markYouTubeSeen("video", "message-1") {
+		t.Fatal("duplicate ID should not be new")
+	}
+	if !m.markYouTubeSeen("video", "") {
+		t.Fatal("empty IDs should pass through")
+	}
+	if !m.markYouTubeSeen("other", "message-1") {
+		t.Fatal("IDs are scoped per video")
 	}
 }
 

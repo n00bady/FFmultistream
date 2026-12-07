@@ -189,6 +189,10 @@ func (s *Server) serveChatEvents(w http.ResponseWriter, r *http.Request, withHis
 	messages, unsubscribe, history := s.hub.Subscribe()
 	defer unsubscribe()
 
+	if !writeSSE(w, "epoch", s.hub.Epoch()) {
+		return
+	}
+
 	var lastSeq uint64
 	if withHistory {
 		if len(history) > 0 {
@@ -199,8 +203,8 @@ func (s *Server) serveChatEvents(w http.ResponseWriter, r *http.Request, withHis
 		if !writeSSE(w, "history", history) {
 			return
 		}
-		flusher.Flush()
 	}
+	flusher.Flush()
 
 	keepalive := time.NewTicker(20 * time.Second)
 	defer keepalive.Stop()

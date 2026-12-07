@@ -41,7 +41,10 @@ type ChatPart struct {
 // used by the browser to drop duplicates when a history snapshot overlaps the
 // live stream.
 type ChatMessage struct {
-	Seq      uint64     `json:"seq"`
+	Seq uint64 `json:"seq"`
+	// ID is a platform message ID used for server-side de-duplication. It is
+	// intentionally not sent to browsers.
+	ID       string     `json:"-"`
 	Platform string     `json:"platform"`
 	Author   string     `json:"author"`
 	Text     string     `json:"text"`
@@ -57,6 +60,7 @@ type ChatMessage struct {
 // history so a freshly opened page has something to show.
 type chatHub struct {
 	mu     sync.Mutex
+	epoch  string
 	seq    uint64
 	recent []ChatMessage
 	subs   map[chan ChatMessage]struct{}
@@ -65,10 +69,19 @@ type chatHub struct {
 
 func newChatHub() *chatHub {
 	return &chatHub{
+		// Sequence numbers restart from zero with the process. Browsers use
+		// this epoch to discard their old sequence baseline after a restart.
+		epoch:  randomHex(8),
 		recent: make([]ChatMessage, 0, chatHistorySize),
 		subs:   make(map[chan ChatMessage]struct{}),
 		emotes: newEmoteStore(),
 	}
+}
+
+// Epoch identifies this hub instance. It never changes for the lifetime of
+// the process.
+func (h *chatHub) Epoch() string {
+	return h.epoch
 }
 
 // Publish assigns a sequence number, stores the message in history and sends
@@ -130,13 +143,57 @@ type chatManager struct {
 
 	mu     sync.Mutex
 	status map[string]string
+
+	seenMu      sync.Mutex
+	youtubeSeen map[string]map[string]struct{}
 }
 
 func newChatManager(hub *chatHub) *chatManager {
 	return &chatManager{
-		hub:    hub,
-		status: map[string]string{"twitch": "disabled", "youtube": "disabled"},
+		hub:         hub,
+		status:      map[string]string{"twitch": "disabled", "youtube": "disabled"},
+		youtubeSeen: make(map[string]map[string]struct{}),
 	}
+}
+
+// markYouTubeSeen records a live chat message ID and reports whether it is new.
+// The seen set survives connector restarts so a reconnect does not republish
+// the backlog with fresh sequence numbers.
+func (m *chatManager) markYouTubeSeen(videoID, id string) bool {
+	if id == "" {
+		return true
+	}
+	m.seenMu.Lock()
+	defer m.seenMu.Unlock()
+
+	seen := m.youtubeSeen[videoID]
+	if seen == nil {
+		seen = make(map[string]struct{})
+		m.youtubeSeen[videoID] = seen
+	}
+	if _, ok := seen[id]; ok {
+		return false
+	}
+	// Keep a bound on memory for very long streams. Losing an ID only risks
+	// re-publishing that old message; it never causes a new message to be
+	// dropped.
+	if len(seen) >= 10000 {
+		n := 0
+		for old := range seen {
+			if n%2 == 0 {
+				delete(seen, old)
+			}
+			n++
+		}
+	}
+	seen[id] = struct{}{}
+	return true
+}
+
+func (m *chatManager) youtubeSeenCount(videoID string) int {
+	m.seenMu.Lock()
+	defer m.seenMu.Unlock()
+	return len(m.youtubeSeen[videoID])
 }
 
 func (m *chatManager) setStatus(platform, text string) {
@@ -380,8 +437,8 @@ func writeIRC(conn net.Conn, line string) error {
 }
 
 func ircNick(prefix string) string {
-	if _, after, found := strings.Cut(prefix, "!"); found {
-		return after
+	if before, _, found := strings.Cut(prefix, "!"); found {
+		return before
 	}
 	return prefix
 }
@@ -557,9 +614,19 @@ func validHexColor(s string) bool {
 // YouTube Data API v3 live chat (read-only)
 // ---------------------------------------------------------------------------
 
+func (m *chatManager) reportYouTubeError(videoID, apiKey string, err error) {
+	text := redactAPIkey(err.Error(), apiKey)
+	log.Printf("chat: youtube %q: %s", videoID, text)
+	m.setStatus("youtube", "error: "+text)
+}
+
 func (m *chatManager) runYouTube(ctx context.Context, videoID, apiKey string) {
 	client := &http.Client{Timeout: 20 * time.Second}
 	backoff := 10 * time.Second
+	// Mark only the very first page for this video as backlog. Reconnects and
+	// source-only restarts publish unseen messages normally so the overlay
+	// does not miss them.
+	firstSession := m.youtubeSeenCount(videoID) == 0
 
 	for ctx.Err() == nil {
 		liveChatID, err := fetchYouTubeLiveChatID(ctx, client, videoID, apiKey)
@@ -567,8 +634,7 @@ func (m *chatManager) runYouTube(ctx context.Context, videoID, apiKey string) {
 			if ctx.Err() != nil {
 				return
 			}
-			log.Printf("chat: youtube %q: %v", videoID, redactAPIkey(err.Error(), apiKey))
-			m.setStatus("youtube", "error: "+err.Error())
+			m.reportYouTubeError(videoID, apiKey, err)
 			if !sleepCtx(ctx, backoff) {
 				return
 			}
@@ -592,18 +658,22 @@ func (m *chatManager) runYouTube(ctx context.Context, videoID, apiKey string) {
 				if ctx.Err() != nil {
 					return
 				}
-				log.Printf("chat: youtube %q: %v", videoID, err)
-				m.setStatus("youtube", "error: "+err.Error())
+				m.reportYouTubeError(videoID, apiKey, err)
 				break
 			}
 			pageToken = next
+			backlog := firstSession && firstPage
 			for _, msg := range msgs {
+				if !m.markYouTubeSeen(videoID, msg.ID) {
+					continue
+				}
 				// The first poll returns the backlog. Mark it so overlays can
 				// avoid dumping old messages on stream.
-				msg.History = firstPage
+				msg.History = backlog
 				m.hub.Publish(msg)
 			}
 			firstPage = false
+			firstSession = false
 
 			if offline {
 				m.setStatus("youtube", "stream offline")
@@ -671,6 +741,7 @@ type youtubeChatPage struct {
 	PollingIntervalMillis int    `json:"pollingIntervalMillis"`
 	OfflineAt             string `json:"offlineAt"`
 	Items                 []struct {
+		ID      string `json:"id"`
 		Snippet struct {
 			DisplayMessage string `json:"displayMessage"`
 			PublishedAt    string `json:"publishedAt"`
@@ -732,6 +803,7 @@ func fetchYouTubeChatPage(ctx context.Context, client *http.Client, liveChatID, 
 			t = time.Now()
 		}
 		msgs = append(msgs, ChatMessage{
+			ID:       item.ID,
 			Platform: "youtube",
 			Author:   author,
 			Text:     text,

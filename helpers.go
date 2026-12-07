@@ -278,5 +278,9 @@ func redactAPIkey(s, apiKey string) string {
 		return s
 	}
 
-	return strings.ReplaceAll(s, apiKey, "[REDACTED_API_KEY]")
+	s = strings.ReplaceAll(s, apiKey, "[REDACTED_API_KEY]")
+	if escaped := url.QueryEscape(apiKey); escaped != apiKey {
+		s = strings.ReplaceAll(s, escaped, "[REDACTED_API_KEY]")
+	}
+	return s
 }

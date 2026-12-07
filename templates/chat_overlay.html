@@ -170,6 +170,7 @@
   const log = document.getElementById('log');
   const maxMessages = 15;
   let lastSeq = 0;
+  let serverEpoch = null;
 
   function flag(text) {
     const el = document.createElement('span');
@@ -243,6 +244,17 @@
   }
 
   const es = new EventSource("{{.EventsURL}}");
+  es.addEventListener('epoch', function (e) {
+    const epoch = e.data;
+    if (serverEpoch === null) {
+      serverEpoch = epoch;
+      return;
+    }
+    if (epoch === serverEpoch) return;
+    serverEpoch = epoch;
+    lastSeq = 0;
+    log.textContent = '';
+  });
   es.addEventListener('message', function (e) {
     try {
       add(JSON.parse(e.data));
