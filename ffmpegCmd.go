@@ -89,6 +89,9 @@ func scanIntoLogs(r io.Reader, buf *ringBuffer) {
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		line := scanner.Text()
+		if err := scanner.Err(); err != nil {
+			log.Println("scanner error: ", err)
+		}
 		if buf != nil {
 			buf.Append(line)
 		}

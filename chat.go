@@ -380,8 +380,8 @@ func writeIRC(conn net.Conn, line string) error {
 }
 
 func ircNick(prefix string) string {
-	if i := strings.IndexByte(prefix, '!'); i >= 0 {
-		return prefix[:i]
+	if _, after, found := strings.Cut(prefix, "!"); found {
+		return after
 	}
 	return prefix
 }
@@ -396,7 +396,7 @@ func parseIRCLine(line string) (tags map[string]string, prefix, command string, 
 			return nil, "", "", nil
 		}
 		tags = make(map[string]string)
-		for _, pair := range strings.Split(line[1:end], ";") {
+		for pair := range strings.SplitSeq(line[1:end], ";") {
 			if pair == "" {
 				continue
 			}
@@ -567,7 +567,7 @@ func (m *chatManager) runYouTube(ctx context.Context, videoID, apiKey string) {
 			if ctx.Err() != nil {
 				return
 			}
-			log.Printf("chat: youtube %q: %v", videoID, err)
+			log.Printf("chat: youtube %q: %v", videoID, redactAPIkey(err.Error(), apiKey))
 			m.setStatus("youtube", "error: "+err.Error())
 			if !sleepCtx(ctx, backoff) {
 				return
@@ -742,12 +742,8 @@ func fetchYouTubeChatPage(ctx context.Context, client *http.Client, liveChatID, 
 	}
 
 	interval := time.Duration(page.PollingIntervalMillis) * time.Millisecond
-	if interval < 2*time.Second {
-		interval = 2 * time.Second
-	}
-	if interval > 30*time.Second {
-		interval = 30 * time.Second
-	}
+	interval = min(max(interval, 2*time.Second), 30*time.Second)
+
 	return msgs, page.NextPageToken, interval, page.OfflineAt != "", nil
 }
 

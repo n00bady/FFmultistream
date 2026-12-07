@@ -9,12 +9,12 @@ import (
 
 var (
 	errAlreadyRunning = errors.New("ffmpeg is already running")
-	errNotRunning     = errors.New("ffmpeg is not running")
+	// errNotRunning     = errors.New("ffmpeg is not running")
 	errNoDestinations = errors.New("no destinations configured")
 	errNoEnabled      = errors.New("no enabled destinations")
 	errOriginNotFound = errors.New("origin not found")
-	errDestNotFound   = errors.New("destination not found")
-	errShuttingDown   = errors.New("shutting down")
+	// errDestNotFound   = errors.New("destination not found")
+	errShuttingDown = errors.New("shutting down")
 )
 
 const originLogBuffer = 500

@@ -272,3 +272,11 @@ func IsvalidKEY(s string) bool {
 	}
 	return true
 }
+
+func redactAPIkey(s, apiKey string) string {
+	if apiKey == "" {
+		return s
+	}
+
+	return strings.ReplaceAll(s, apiKey, "[REDACTED_API_KEY]")
+}
