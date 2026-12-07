@@ -170,6 +170,9 @@ func TestTemplatesRenderChatPages(t *testing.T) {
 	if !bytes.Contains(buf.Bytes(), []byte(`id="chat-settings-panel" hidden`)) {
 		t.Errorf("chat settings panel should start hidden")
 	}
+	if !bytes.Contains(buf.Bytes(), []byte(`id="chat-jump" hidden`)) {
+		t.Errorf("chat auto-scroll button should start hidden")
+	}
 
 	buf.Reset()
 	if err := tpl.chatOverlay.ExecuteTemplate(&buf, "overlay", chatOverlayView{EventsURL: "/chat/overlay/events?token=abc"}); err != nil {

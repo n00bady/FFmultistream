@@ -56,10 +56,13 @@
   <span class="badge paused chat-conn" id="chat-conn">connecting…</span>
 </div>
 
-<div class="chat-log" id="chat-log">
-  <div class="chat-empty" id="chat-empty">
-    No messages yet. Configure a channel above and go live.
+<div class="chat-log-wrap">
+  <div class="chat-log" id="chat-log">
+    <div class="chat-empty" id="chat-empty">
+      No messages yet. Open Chat Settings to configure a channel and go live.
+    </div>
   </div>
+  <button type="button" class="chat-jump" id="chat-jump" hidden aria-label="Resume auto-scroll" title="Resume auto-scroll">↓</button>
 </div>
 
 <script>
@@ -90,6 +93,34 @@
     }
   }
 
+  const jump = document.getElementById('chat-jump');
+  let autoScroll = true;
+  let rowIndex = 0;
+
+  function atBottom() {
+    return log.scrollHeight - log.scrollTop - log.clientHeight <= 32;
+  }
+
+  function setAutoScroll(on) {
+    autoScroll = on;
+    if (jump) jump.hidden = on;
+  }
+
+  log.addEventListener('scroll', function () {
+    if (atBottom()) {
+      if (!autoScroll) setAutoScroll(true);
+    } else if (autoScroll) {
+      setAutoScroll(false);
+    }
+  }, { passive: true });
+
+  if (jump) {
+    jump.addEventListener('click', function () {
+      setAutoScroll(true);
+      log.scrollTop = log.scrollHeight;
+    });
+  }
+
   function formatTime(iso) {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return '';
@@ -114,6 +145,8 @@
 
     const row = document.createElement('div');
     row.className = 'chat-msg';
+    if (rowIndex % 2 === 1) row.classList.add('alt');
+    rowIndex++;
 
     const time = document.createElement('span');
     time.className = 'chat-time';
@@ -143,7 +176,9 @@
       if (!first) break;
       first.remove();
     }
-    log.scrollTop = log.scrollHeight;
+    if (autoScroll) {
+      log.scrollTop = log.scrollHeight;
+    }
   }
 
   const es = new EventSource('/chat/events');
