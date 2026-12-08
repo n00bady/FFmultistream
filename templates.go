@@ -10,13 +10,15 @@ import (
 var templateFS embed.FS
 
 type templates struct {
-	index     *template.Template
-	add       *template.Template
-	edit      *template.Template
-	origin    *template.Template
-	originNew *template.Template
-	logs      *template.Template
-	login     *template.Template
+	index       *template.Template
+	add         *template.Template
+	edit        *template.Template
+	origin      *template.Template
+	originNew   *template.Template
+	logs        *template.Template
+	login       *template.Template
+	chat        *template.Template
+	chatOverlay *template.Template
 }
 
 func loadTemplates() (*templates, error) {
@@ -52,6 +54,12 @@ func loadTemplates() (*templates, error) {
 	}
 	if t.login, err = parse("login.html"); err != nil {
 		return nil, err
+	}
+	if t.chat, err = parse("chat.html"); err != nil {
+		return nil, err
+	}
+	if t.chatOverlay, err = template.ParseFS(templateFS, "templates/chat_overlay.html"); err != nil {
+		return nil, fmt.Errorf("parsing chat_overlay.html: %w", err)
 	}
 	return &t, nil
 }

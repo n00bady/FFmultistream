@@ -1,45 +1,105 @@
-## About
-A simple application that uses your local FFmpeg to receive a stream from OBS and push it to multiple platforms like youtube, twitch, kick, etc... anything that uses RTMP really.
+# FFmultistream
 
-## Major change
-This doesn't use fyne for UI anymore, now its using go templates to create a web UI located at `http://0.0.0.0:8765/` by default.
+FFmultistream receives a stream from OBS (or any RTMP source), runs it through your local FFmpeg, and forwards it to multiple RTMP destinations such as YouTube, Twitch or Kick at the same time.
+
+The UI is a Go-template web app. By default it opens `http://127.0.0.1:8765` in your browser.
+
+## Requirements
+
+- `FFmpeg` installed and available on `PATH`.
+- `OBS` or another RTMP-capable streaming program.
+- More than enough upload bandwidth to send the stream to every enabled destination simultaneously.
 
 ## Usage
-### Requirements
-- Have enough bandwidth to stream to multiple services at the same time.
-- Have `FFmpeg` installed.
-- Have `OBS` or other similar software that uses RTMP installed.
+
+### Start FFmultistream
+
+Run the application. On the first run it creates a UI login with the username `admin` and a random password, and prints them in the terminal. These credentials are stored in the config file:
+
+- Linux: `~/.config/FFmultistream/config.toml`
+
+The config file also contains destination stream keys and the optional YouTube API key. Keep it private.
 
 ### OBS settings
-- Go to OBS Stream settings. 
-- As Service select Custom.
-- On the Server put `rtmp://127.0.0.1:1935/live/`.
-- On Stream Key put `test`. 
 
-### FFmultistream
-- When you start FFmultistream it should open `http://127.0.0.1:8765` on your default browser. The **username** and **password** should be shown in the terminal on the **first** run.
-- Click the `+` button next to `DESTINATIONS` to add the RTMP addresses and Keys for every service you want to push your stream to.
-- Press the Start button to start ffmpeg.
-- Press Start Streaming in OBS.
-- You can toggle the destinations you want to stream on/off by clicking the pause/resume button.
-- When you finish streaming, first stop the stream from OBS and then click the Stop button in the web UI to properly end a stream, otherwise some services might think your stream dropped instead of ended.
-- The config file can be found in `~/.config/FFmultistream/config.toml`.
+For the default origin, use these OBS settings:
 
-FFmpeg listener will receive your OBS stream and then push it as is to all the services you have added, might need to wait a few seconds before the services start receiving your stream.
+- **Service:** Custom
+- **Server:** `rtmp://127.0.0.1:1935/live`
 
-### Flags
-- `-open=false` to stop it from opening the browser, it's true by default.
-- `-uiaddr=(host:port)` to bind the web UI to host:port of your choice, it's `0.0.0.0:8765` by deefault.
+That publishes to the default origin URL `rtmp://127.0.0.1:1935/live`. For a remote OBS machine, use the hostname or IP of the machine running FFmultistream instead of `127.0.0.1`.
 
-### Notes
-Make sure to start the FFmpeg first via the Start button and then start your stream from from OBS otherwhise OBS will not find the listener.  
-When running from a remote location make sure you configure the host:port for both the web UI and the ffmpeg Origin (you can even have multiple origins too by clicking the `+` button next to `ORIGINS`.
+Start the origin in the web UI **before** clicking **Start Streaming** in OBS. FFmpeg is listening for the connection, so OBS will not find the listener otherwise.
 
+### Origins and destinations
+
+- Each **origin** is an RTMP input with its own FFmpeg process and its own listen URL. Add one with the **+** button next to **Origins**.
+- Each origin has its own **Destinations**. Use the **+** button next to **Destinations** to add an RTMP base URL and stream key.
+- Use **Pause** / **Resume** to include or exclude a destination without deleting it.(I do not recommend to do this while live, because it will affect the other streams)
+- Use **Logs** to inspect that origin's FFmpeg output.
+- Press **Start** on an origin to start its FFmpeg process and **Stop** to end it. Changes to an origin take effect on the next start.
+- When you finish streaming, stop the stream in OBS first and then press **Stop** in the web UI. This lets the services see a clean end instead of a dropped connection.(Probably...)
+
+The FFmpeg listener receives the OBS stream and forwards it without re-encoding. Services may take a few seconds to begin receiving it.
+
+## Unified chat (Twitch + YouTube)
+
+The **Chat** tab combines Twitch and YouTube live chat in one feed. Every message is tagged with its source platform.
+
+Open the settings with the **Chat Settings** button. The panel is hidden again after saving.
+
+- **Twitch:** enter a channel name or a `www.twitch.tv` URL. Public chat is read anonymously over IRC; no Twitch login or OAuth token is required.
+- **YouTube:** enter a live video URL/ID and a **YouTube Data API v3** key. Enable the *YouTube Data API v3* in Google Cloud and create an API key. The key is stored in `config.toml`, and chat polling consumes API quota.
+- YouTube chat only works while the video is live and has an accessible live chat.
+- Connection state for both sources is shown above the feed.
+- Changing a chat source restarts the connectors immediately. Changing only the overlay theme or emote providers does not restart them but you have to refresh to see the change.
+- The feed pauses auto-scrolling when you scroll up and shows a resume button while paused.
+
+### Emotes
+
+7TV, BetterTTV (BTTV) and FrankerFaceZ (FFZ) emotes can be enabled independently under **Chat Settings**. All three are enabled by default.
+
+Global and channel emotes are matched by code in both the chat feed and the OBS overlay. Channel emotes load after Twitch connects and reports the channel ID, so a Twitch channel must be configured for channel-specific emotes.
+
+### OBS browser source
+
+1. Open **Chat**, click **Chat Settings**, and copy the **OBS browser source** URL.
+2. In OBS, add a **Browser** source and paste the URL.
+3. Set the width and height to your canvas and leave the background transparent.
+4. The overlay is anchored to the bottom and shows the most recent 15 messages, oldest first. Each message uses two lines: the platform, flags and author, then the message contents.
+
+Choose an overlay theme under **Chat Settings**:
+
+- **Default**
+- **Bubbles** (Comic Neue)
+- **Terminal** (JetBrains Mono)
+
+The Bubbles and Terminal themes load free fonts from Google Fonts and fall back to system fonts when offline. Reload the OBS browser source after changing the theme.
+
+The overlay URL contains a random token, so OBS does not need to log in to the web UI. Use **Regenerate overlay token** to invalidate old URLs.
+
+## Flags
+
+- `-uiaddr=host:port` — address for the web UI. Default: `0.0.0.0:8765`.
+- `-open=false` — do not open the UI in the default browser on startup. Default: `true`.
 
 ## Building
-### Requirements
-- go 1.24 or newer
 
-### Build
-Just build it `go build .`
+Requirements:
 
+- Go 1.24 or newer
+
+Build:
+
+```sh
+go build .
+```
+
+## TODO
+- Improve the web UI for the ffmpeg logs.
+- Find a better way to handle pause/resume of the destinations.
+- The unified chat implementation and overlay needs more testing for bugs and unique cases.
+- Probably should use a ring buffer for chat history.
+- The chat overlay URL is built from the request Host, so an auto-opened 127.0.0.1 UI produces a loopback-only URL.
+- Implement user defined ffmpeg options. (in the web UI too)
+- Add re-enconding options ???

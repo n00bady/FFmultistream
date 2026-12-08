@@ -25,9 +25,10 @@ func configFilePath() (string, error) {
 // persistedConfig is what we serialize to disk. We don't write the legacy
 // fields back out — once we migrate them, they are gone.
 type persistedConfig struct {
-	Origins  []Origin `toml:"Origins"`
-	Username string   `toml:"Username"`
-	Password string   `toml:"Password"`
+	Origins  []Origin   `toml:"Origins"`
+	Username string     `toml:"Username"`
+	Password string     `toml:"Password"`
+	Chat     ChatConfig `toml:"Chat"`
 }
 
 func SaveConfig(cfg Config) error {
@@ -42,6 +43,7 @@ func SaveConfig(cfg Config) error {
 		Origins:  cfg.Origins,
 		Username: cfg.Username,
 		Password: cfg.Password,
+		Chat:     cfg.Chat,
 	}
 	b, err := toml.Marshal(out)
 	if err != nil {
@@ -81,7 +83,8 @@ func LoadConfig() (Config, error) {
 	migrated := migrateLegacy(&cfg)
 	ensureIDs(&cfg)
 	credChanged := ensureCredentials(&cfg)
-	if migrated || credChanged {
+	chatChanged := ensureChatConfig(&cfg)
+	if migrated || credChanged || chatChanged {
 		if err := SaveConfig(cfg); err != nil {
 			log.Printf("failed to persist updated config: %v", err)
 		}
@@ -163,6 +166,26 @@ func ensureCredentials(cfg *Config) bool {
 	return changed
 }
 
+// ensureChatConfig generates a stable token used to authorize the public
+// OBS overlay without exposing the rest of the UI, and fills in defaults for
+// newer chat settings.
+func ensureChatConfig(cfg *Config) bool {
+	changed := false
+	if cfg.Chat.OverlayToken == "" {
+		cfg.Chat.OverlayToken = randomHex(24)
+		changed = true
+	}
+	if cfg.Chat.OverlayTheme == "" {
+		cfg.Chat.OverlayTheme = "default"
+		changed = true
+	}
+	if cfg.Chat.Emotes == nil {
+		cfg.Chat.Emotes = &EmoteConfig{SevenTV: true, BTTV: true, FFZ: true}
+		changed = true
+	}
+	return changed
+}
+
 func randomHex(n int) string {
 	b := make([]byte, (n+1)/2)
 	if _, err := rand.Read(b); err != nil {
@@ -189,6 +212,11 @@ func CreateConfig() error {
 				{RTMP: "rtmp://live.twitch.tv/app", Key: "twitch_key", Enabled: true},
 			},
 		}},
+		Chat: ChatConfig{
+			OverlayToken: randomHex(24),
+			OverlayTheme: "default",
+			Emotes:       &EmoteConfig{SevenTV: true, BTTV: true, FFZ: true},
+		},
 	}
 
 	b, err := toml.Marshal(cfg)
@@ -243,4 +271,16 @@ func IsvalidKEY(s string) bool {
 		return false
 	}
 	return true
+}
+
+func redactAPIkey(s, apiKey string) string {
+	if apiKey == "" {
+		return s
+	}
+
+	s = strings.ReplaceAll(s, apiKey, "[REDACTED_API_KEY]")
+	if escaped := url.QueryEscape(apiKey); escaped != apiKey {
+		s = strings.ReplaceAll(s, escaped, "[REDACTED_API_KEY]")
+	}
+	return s
 }

@@ -1,0 +1,328 @@
+{{define "body"}}
+<div class="section-header chat-section-header">
+  <h2>Unified chat</h2>
+  <span class="muted" style="font-size:.8rem;">Twitch + YouTube</span>
+  <button type="button" class="chat-settings-toggle" id="chat-settings-toggle" aria-expanded="false" aria-controls="chat-settings-panel">Chat Settings</button>
+</div>
+
+<div class="card card-pad chat-settings" id="chat-settings-panel" hidden>
+  <form method="post" action="/chat/settings">
+    <div class="form-grid">
+      <div class="form-row">
+        <label for="twitch_channel">Twitch channel</label>
+        <input type="text" id="twitch_channel" name="twitch_channel" value="{{.TwitchChannel}}" placeholder="your_channel" autocomplete="off">
+        <p class="field-hint">Public chat is read anonymously. Enter a channel name or Twitch URL.</p>
+      </div>
+      <div class="form-row">
+        <label for="youtube_video">YouTube live video</label>
+        <input type="text" id="youtube_video" name="youtube_video" value="{{.YouTubeVideoID}}" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
+        <p class="field-hint">Paste the live video URL or ID while the stream is live.</p>
+      </div>
+      <div class="form-row">
+        <label for="youtube_api_key">YouTube Data API v3 key</label>
+        <input type="password" id="youtube_api_key" name="youtube_api_key" value="" placeholder="{{if .HasYouTubeAPIKey}}saved — leave blank to keep{{else}}required for YouTube chat{{end}}" autocomplete="off">
+        <p class="field-hint">Live chat polling consumes YouTube Data API quota.</p>
+      </div>
+      <div class="form-row">
+        <label for="overlay_theme">OBS overlay theme</label>
+        <select id="overlay_theme" name="overlay_theme">
+          <option value="default" {{if eq .OverlayTheme "default"}}selected{{end}}>Default</option>
+          <option value="bubbles" {{if eq .OverlayTheme "bubbles"}}selected{{end}}>Bubbles</option>
+          <option value="terminal" {{if eq .OverlayTheme "terminal"}}selected{{end}}>Terminal</option>
+        </select>
+        <p class="field-hint">Reload the OBS browser source after changing the theme.</p>
+      </div>
+      <div class="form-row">
+        <label>Third-party emotes</label>
+        <div class="chat-emote-toggles">
+          <label><input type="checkbox" name="emotes_7tv" value="1" {{if .Emote7TV}}checked{{end}}> 7TV</label>
+          <label><input type="checkbox" name="emotes_bttv" value="1" {{if .EmoteBTTV}}checked{{end}}> BTTV</label>
+          <label><input type="checkbox" name="emotes_ffz" value="1" {{if .EmoteFFZ}}checked{{end}}> FFZ</label>
+        </div>
+        <p class="field-hint">Match emote codes in the chat feed and the OBS overlay. Channel emotes load when Twitch connects.</p>
+      </div>
+    </div>
+    <div class="form-actions">
+      <input type="submit" class="primary" value="Save chat settings">
+      {{if .HasYouTubeAPIKey}}
+      <label style="display:flex;align-items:center;gap:.35rem;margin:0;color:var(--text-muted);font-weight:400;">
+        <input type="checkbox" name="clear_api_key" value="1"> Remove saved API key
+      </label>
+      {{end}}
+      <label style="display:flex;align-items:center;gap:.35rem;margin:0;color:var(--text-muted);font-weight:400;">
+        <input type="checkbox" name="regenerate_token" value="1"> Regenerate overlay token
+      </label>
+    </div>
+  </form>
+
+  <p class="field-hint chat-hint" style="margin-top:1rem;">
+    OBS browser source:
+    <code class="kbd" id="overlay-url">{{.OverlayURL}}</code>
+    <button type="button" class="ghost" data-copy="overlay-url">Copy</button>
+  </p>
+</div>
+
+<div class="chat-meta">
+  <span class="chat-source">
+    <span class="chat-chip twitch">Twitch</span>
+    <span class="badge {{if eq .TwitchStatus "connected"}}active{{else}}paused{{end}}" data-chat-status="twitch">{{.TwitchStatus}}</span>
+  </span>
+  <span class="chat-source">
+    <span class="chat-chip youtube">YouTube</span>
+    <span class="badge {{if eq .YouTubeStatus "connected"}}active{{else}}paused{{end}}" data-chat-status="youtube">{{.YouTubeStatus}}</span>
+  </span>
+  <span class="badge paused chat-conn" id="chat-conn">connecting…</span>
+</div>
+
+<div class="chat-log-wrap">
+  <div class="chat-log" id="chat-log">
+    <div class="chat-empty" id="chat-empty">
+      No messages yet. Open Chat Settings to configure a channel and go live.
+    </div>
+  </div>
+  <button type="button" class="chat-jump" id="chat-jump" hidden aria-label="Resume auto-scroll" title="Resume auto-scroll">↓</button>
+</div>
+
+<script>
+(function () {
+  const log = document.getElementById('chat-log');
+  const conn = document.getElementById('chat-conn');
+  let empty = document.getElementById('chat-empty');
+  let lastSeq = 0;
+
+  const settingsToggle = document.getElementById('chat-settings-toggle');
+  const settingsPanel = document.getElementById('chat-settings-panel');
+
+  function setSettingsOpen(open) {
+    if (!settingsToggle || !settingsPanel) return;
+    settingsPanel.hidden = !open;
+    settingsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  if (settingsToggle && settingsPanel) {
+    settingsToggle.addEventListener('click', function () {
+      setSettingsOpen(settingsPanel.hidden);
+    });
+    const settingsForm = settingsPanel.querySelector('form');
+    if (settingsForm) {
+      settingsForm.addEventListener('submit', function () {
+        setSettingsOpen(false);
+      });
+    }
+  }
+
+  const jump = document.getElementById('chat-jump');
+  let autoScroll = true;
+  let rowIndex = 0;
+
+  function atBottom() {
+    return log.scrollHeight - log.scrollTop - log.clientHeight <= 32;
+  }
+
+  function setAutoScroll(on) {
+    autoScroll = on;
+    if (jump) jump.hidden = on;
+  }
+
+  let serverEpoch = null;
+
+  function resetChat() {
+    lastSeq = 0;
+    rowIndex = 0;
+    log.textContent = '';
+    const placeholder = document.createElement('div');
+    placeholder.className = 'chat-empty';
+    placeholder.id = 'chat-empty';
+    placeholder.textContent = 'No messages yet. Open Chat Settings to configure a channel and go live.';
+    log.append(placeholder);
+    empty = placeholder;
+    setAutoScroll(true);
+  }
+
+  log.addEventListener('scroll', function () {
+    if (atBottom()) {
+      if (!autoScroll) setAutoScroll(true);
+    } else if (autoScroll) {
+      setAutoScroll(false);
+    }
+  }, { passive: true });
+
+  if (jump) {
+    jump.addEventListener('click', function () {
+      setAutoScroll(true);
+      log.scrollTop = log.scrollHeight;
+    });
+  }
+
+  function formatTime(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function flag(text) {
+    const el = document.createElement('span');
+    el.className = 'chat-flag';
+    el.textContent = text;
+    return el;
+  }
+
+  function emoteImg(part) {
+    const img = document.createElement('img');
+    img.className = 'chat-emote';
+    img.src = part.url;
+    img.alt = part.name || '';
+    img.title = part.name || '';
+    img.loading = 'lazy';
+    img.addEventListener('load', function () {
+      // An emote can change the line height after the initial scroll, so keep
+      // the latest message pinned to the bottom.
+      if (autoScroll) log.scrollTop = log.scrollHeight;
+    });
+    img.addEventListener('error', function () {
+      img.replaceWith(document.createTextNode(part.name || ''));
+    });
+    return img;
+  }
+
+  function renderText(el, m) {
+    if (Array.isArray(m.parts) && m.parts.length) {
+      m.parts.forEach(function (part) {
+        if (part.type === 'emote' && part.url) {
+          el.append(emoteImg(part));
+        } else if (part.text) {
+          el.append(document.createTextNode(part.text));
+        }
+      });
+      return;
+    }
+    el.textContent = m.text || '';
+  }
+
+  function add(m) {
+    if (!m || !m.text) return;
+    if (m.seq && m.seq <= lastSeq) return;
+    if (m.seq) lastSeq = m.seq;
+    if (empty) {
+      empty.remove();
+      empty = null;
+    }
+
+    const row = document.createElement('div');
+    row.className = 'chat-msg';
+    if (rowIndex % 2 === 1) row.classList.add('alt');
+    rowIndex++;
+
+    const time = document.createElement('span');
+    time.className = 'chat-time';
+    time.textContent = formatTime(m.time);
+
+    const chip = document.createElement('span');
+    chip.className = 'chat-chip ' + (m.platform === 'youtube' ? 'youtube' : 'twitch');
+    chip.textContent = m.platform === 'youtube' ? 'YouTube' : 'Twitch';
+
+    const author = document.createElement('span');
+    author.className = 'chat-author';
+    author.textContent = m.author || 'unknown';
+    if (m.color) author.style.color = m.color;
+
+    const text = document.createElement('span');
+    text.className = 'chat-text';
+    renderText(text, m);
+
+	row.append(time, chip)
+	if (m.mod) row.append(flag('mod'))
+	if (m.sub) row.append(flag('sub'))
+	row.append(author, document.createTextNode(': '), text)
+
+    log.append(row);
+    while (log.querySelectorAll('.chat-msg').length > 300) {
+      const first = log.querySelector('.chat-msg');
+      if (!first) break;
+      first.remove();
+    }
+    if (autoScroll) {
+      log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  const es = new EventSource('/chat/events');
+  es.addEventListener('epoch', function (e) {
+    const epoch = e.data;
+    if (serverEpoch === null) {
+      serverEpoch = epoch;
+      return;
+    }
+    if (epoch === serverEpoch) return;
+    serverEpoch = epoch;
+    resetChat();
+  });
+  es.addEventListener('history', function (e) {
+    try {
+      JSON.parse(e.data || '[]').forEach(add);
+    } catch (_) {}
+  });
+  es.addEventListener('message', function (e) {
+    try {
+      add(JSON.parse(e.data));
+    } catch (_) {}
+  });
+  es.onopen = function () {
+    conn.textContent = 'live';
+    conn.className = 'badge active chat-conn';
+  };
+  es.onerror = function () {
+    conn.textContent = 'reconnecting…';
+    conn.className = 'badge paused chat-conn';
+  };
+
+  function refreshStatus() {
+    fetch('/chat/status', { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (st) {
+        if (!st) return;
+        document.querySelectorAll('[data-chat-status]').forEach(function (el) {
+          const v = st[el.dataset.chatStatus] || 'disabled';
+          el.textContent = v;
+          el.className = 'badge ' + (v === 'connected' ? 'active' : 'paused');
+        });
+      })
+      .catch(function () {});
+  }
+  refreshStatus();
+  setInterval(refreshStatus, 5000);
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+      if (ok) resolve(); else reject(new Error('copy failed'));
+    });
+  }
+
+  document.querySelectorAll('[data-copy]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const el = document.getElementById(btn.dataset.copy);
+      if (!el) return;
+      copyText(el.textContent.trim()).then(function () {
+        const old = btn.textContent;
+        btn.textContent = 'Copied';
+        setTimeout(function () { btn.textContent = old; }, 1200);
+      }).catch(function () {});
+    });
+  });
+})();
+</script>
+{{end}}
+{{template "base" .}}

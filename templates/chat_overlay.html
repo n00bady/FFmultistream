@@ -1,0 +1,267 @@
+{{define "overlay"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat overlay</title>
+{{if eq .Theme "bubbles"}}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Comic+Neue:wght@400;700&display=swap" rel="stylesheet">
+{{end}}
+{{if eq .Theme "terminal"}}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+{{end}}
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    color: #fff;
+    -webkit-font-smoothing: antialiased;
+  }
+  #log {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 16px;
+  }
+  .msg {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    font-size: 21px;
+    line-height: 1.32;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 10px rgba(0, 0, 0, .55);
+    overflow-wrap: anywhere;
+    animation: chat-in .18s ease-out;
+  }
+  .msg-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .msg-text { overflow-wrap: anywhere; }
+  .emote {
+    height: 1.5em;
+    width: auto;
+    vertical-align: middle;
+    margin: 0 1px;
+  }
+  .chip {
+    display: inline-block;
+    font-size: .58em;
+    font-weight: 700;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 6px;
+    vertical-align: middle;
+    text-shadow: none;
+  }
+  .chip.twitch { background: #9146ff; color: #fff; }
+  .chip.youtube { background: #ff0000; color: #fff; }
+  .author { font-weight: 700; }
+  .flag {
+    display: inline-block;
+    font-size: .55em;
+    font-weight: 700;
+    text-transform: uppercase;
+    border: 1px solid rgba(255, 193, 7, .8);
+    color: #ffc107;
+    border-radius: 5px;
+    padding: 1px 5px;
+    vertical-align: middle;
+    text-shadow: none;
+  }
+  @keyframes chat-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* Chat bubbles theme */
+  body.theme-bubbles {
+    font-family: "Comic Neue", "Comic Sans MS", "Comic Sans", "Chalkboard SE", cursive;
+    color: #1f1f24;
+  }
+  body.theme-bubbles #log { gap: 8px; padding: 16px; }
+  body.theme-bubbles .msg {
+    align-self: flex-start;
+    max-width: 88%;
+    padding: 8px 12px;
+    background: #f3ecff;
+    border: 1px solid #d9c7ff;
+    border-radius: 18px 18px 18px 6px;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .24);
+    color: #24202b;
+    text-shadow: none;
+  }
+  body.theme-bubbles .msg.twitch { background: #f3ecff; border-color: #d9c7ff; }
+  body.theme-bubbles .msg.youtube { background: #ffecec; border-color: #ffc9c9; }
+  body.theme-bubbles .msg-head { gap: 5px; }
+  body.theme-bubbles .emote { height: 1.65em; }
+  body.theme-bubbles .author { color: #1f1f24 !important; }
+  body.theme-bubbles .msg-text { color: #24202b; }
+  body.theme-bubbles .flag {
+    color: #7a5a00;
+    background: #fff3cd;
+    border-color: #e0a800;
+  }
+
+  /* Terminal theme */
+  body.theme-terminal {
+    font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", "DejaVu Sans Mono", "Liberation Mono", monospace;
+    color: #b6ffb6;
+  }
+  body.theme-terminal #log { gap: 5px; }
+  body.theme-terminal .msg {
+    padding: 5px 9px;
+    background: rgba(0, 0, 0, .62);
+    border-left: 3px solid #4ade80;
+    color: #d1fae5;
+    text-shadow: none;
+  }
+  body.theme-terminal .msg-head { gap: 6px; font-size: .9em; }
+  body.theme-terminal .chip {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    color: #6ee7b7;
+    font-size: .82em;
+    letter-spacing: 0;
+    text-transform: lowercase;
+  }
+  body.theme-terminal .chip::before { content: "["; }
+  body.theme-terminal .chip::after { content: "]"; }
+  body.theme-terminal .flag {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    color: #fbbf24;
+    font-size: .78em;
+  }
+  body.theme-terminal .flag::before { content: "["; }
+  body.theme-terminal .flag::after { content: "]"; }
+  body.theme-terminal .author { color: #86efac !important; }
+  body.theme-terminal .author::before { content: "@"; color: #4ade80; }
+  body.theme-terminal .msg-text { color: #d1fae5; }
+  body.theme-terminal .msg-text::before { content: "> "; color: #4ade80; }
+</style>
+</head>
+<body class="theme-{{.Theme}}">
+<div id="log"></div>
+<script>
+(function () {
+  const log = document.getElementById('log');
+  const maxMessages = 15;
+  let lastSeq = 0;
+  let serverEpoch = null;
+
+  function flag(text) {
+    const el = document.createElement('span');
+    el.className = 'flag';
+    el.textContent = text;
+    return el;
+  }
+
+  function emoteImg(part) {
+    const img = document.createElement('img');
+    img.className = 'emote';
+    img.src = part.url;
+    img.alt = part.name || '';
+    img.title = part.name || '';
+    img.addEventListener('error', function () {
+      img.replaceWith(document.createTextNode(part.name || ''));
+    });
+    return img;
+  }
+
+  function renderText(el, m) {
+    if (Array.isArray(m.parts) && m.parts.length) {
+      m.parts.forEach(function (part) {
+        if (part.type === 'emote' && part.url) {
+          el.append(emoteImg(part));
+        } else if (part.text) {
+          el.append(document.createTextNode(part.text));
+        }
+      });
+      return;
+    }
+    el.textContent = m.text || '';
+  }
+
+  function add(m) {
+    if (!m || !m.text) return;
+    if (m.history) return;
+    if (m.seq && m.seq <= lastSeq) return;
+    if (m.seq) lastSeq = m.seq;
+
+    const platform = m.platform === 'youtube' ? 'youtube' : 'twitch';
+    const row = document.createElement('div');
+    row.className = 'msg ' + platform;
+
+    const head = document.createElement('div');
+    head.className = 'msg-head';
+
+    const chip = document.createElement('span');
+    chip.className = 'chip ' + platform;
+    chip.textContent = m.platform === 'youtube' ? 'YouTube' : 'Twitch';
+
+    const author = document.createElement('span');
+    author.className = 'author';
+    author.textContent = m.author || 'unknown';
+    if (m.color) author.style.color = m.color;
+
+    const text = document.createElement('div');
+    text.className = 'msg-text';
+    renderText(text, m);
+
+    head.append(chip);
+    if (m.mod) head.append(flag('mod'));
+    if (m.sub) head.append(flag('sub'));
+    head.append(author);
+
+    row.append(head, text);
+    log.append(row);
+    while (log.children.length > maxMessages) {
+      log.firstElementChild.remove();
+    }
+  }
+
+  const es = new EventSource("{{.EventsURL}}");
+  es.addEventListener('epoch', function (e) {
+    const epoch = e.data;
+    if (serverEpoch === null) {
+      serverEpoch = epoch;
+      return;
+    }
+    if (epoch === serverEpoch) return;
+    serverEpoch = epoch;
+    lastSeq = 0;
+    log.textContent = '';
+  });
+  es.addEventListener('message', function (e) {
+    try {
+      add(JSON.parse(e.data));
+    } catch (_) {}
+  });
+})();
+</script>
+</body>
+</html>
+{{end}}

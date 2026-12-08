@@ -24,10 +24,42 @@ type Server struct {
 	state    *AppState
 	tpl      *templates
 	sessions sync.Map
+
+	hub          *chatHub
+	chat         *chatManager
+	shutdown     chan struct{}
+	shutdownOnce sync.Once
+	closeOnce    sync.Once
 }
 
 func newServer(state *AppState, tpl *templates) *Server {
-	return &Server{state: state, tpl: tpl}
+	hub := newChatHub()
+	chat := newChatManager(hub)
+	s := &Server{
+		state:    state,
+		tpl:      tpl,
+		hub:      hub,
+		chat:     chat,
+		shutdown: make(chan struct{}),
+	}
+	chat.Restart(state.ChatSettings())
+	return s
+}
+
+// signalShutdown wakes long-lived handlers (SSE). It is safe to call more
+// than once and never blocks.
+func (s *Server) signalShutdown() {
+	s.shutdownOnce.Do(func() {
+		close(s.shutdown)
+	})
+}
+
+// Close stops the chat connectors. It is safe to call more than once.
+func (s *Server) Close() {
+	s.signalShutdown()
+	s.closeOnce.Do(func() {
+		s.chat.Stop()
+	})
 }
 
 func (s *Server) routes() *http.ServeMux {
@@ -42,6 +74,13 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /origins/{oid}/start", s.handleStartStream)
 	mux.HandleFunc("POST /origins/{oid}/stop", s.handleStopStream)
 	mux.HandleFunc("GET /origins/{oid}/logs", s.handleLogs)
+
+	mux.HandleFunc("GET /chat", s.handleChat)
+	mux.HandleFunc("POST /chat/settings", s.handleChatSettings)
+	mux.HandleFunc("GET /chat/events", s.handleChatEvents)
+	mux.HandleFunc("GET /chat/status", s.handleChatStatus)
+	mux.HandleFunc("GET /chat/overlay", s.handleChatOverlay)
+	mux.HandleFunc("GET /chat/overlay/events", s.handleChatOverlayEvents)
 
 	mux.HandleFunc("GET /origins/{oid}/destinations/new", s.handleAddDestinationForm)
 	mux.HandleFunc("POST /origins/{oid}/destinations", s.handleAddDestination)
@@ -90,6 +129,7 @@ var flashMessages = map[string]string{
 	"paused":         "Destination paused.",
 	"resumed":        "Destination resumed.",
 	"logged_out":     "Signed out.",
+	"chat_saved":     "Chat settings saved.",
 }
 
 var flashErrors = map[string]string{
@@ -104,6 +144,11 @@ var flashErrors = map[string]string{
 	"start_failed":    "Failed to start ffmpeg.",
 	"forbidden":       "Request rejected (cross-origin).",
 	"invalid_login":   "Invalid username or password.",
+	"invalid_chat":    "Chat settings are not valid.",
+	"invalid_twitch":  "Twitch channel name is not valid.",
+	"invalid_youtube": "YouTube video ID or URL is not valid.",
+	"missing_api_key": "A YouTube Data API v3 key is required for YouTube chat.",
+	"invalid_theme":   "Unknown chat overlay theme.",
 }
 
 type baseView struct {

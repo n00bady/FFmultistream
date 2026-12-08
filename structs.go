@@ -18,9 +18,10 @@ type Origin struct {
 }
 
 type Config struct {
-	Origins  []Origin `toml:"Origins"`
-	Username string   `toml:"Username"`
-	Password string   `toml:"Password"`
+	Origins  []Origin   `toml:"Origins"`
+	Username string     `toml:"Username"`
+	Password string     `toml:"Password"`
+	Chat     ChatConfig `toml:"Chat"`
 
 	// Legacy fields (read-only) used for one-shot migration from the
 	// previous single-origin schema.
@@ -28,6 +29,42 @@ type Config struct {
 	LegacyDestinations []string `toml:"Destinations,omitempty"`
 	LegacyKeys         []string `toml:"Keys,omitempty"`
 	LegacyEnabled      []bool   `toml:"Enabled,omitempty"`
+}
+
+// ChatConfig holds the read-only Twitch/YouTube chat settings.
+type ChatConfig struct {
+	TwitchChannel  string       `toml:"TwitchChannel"`
+	YouTubeVideoID string       `toml:"YouTubeVideoID"`
+	YouTubeAPIKey  string       `toml:"YouTubeAPIKey"`
+	OverlayToken   string       `toml:"OverlayToken"`
+	OverlayTheme   string       `toml:"OverlayTheme"`
+	Emotes         *EmoteConfig `toml:"Emotes,omitempty"`
+}
+
+// EmoteConfig toggles the third-party emote providers used by chat and the
+// OBS overlay.
+type EmoteConfig struct {
+	SevenTV bool `toml:"SevenTV"`
+	BTTV    bool `toml:"BTTV"`
+	FFZ     bool `toml:"FFZ"`
+}
+
+// Emote7TVEnabled reports whether 7TV emotes are enabled. A missing Emotes
+// block (older configs) is treated as "all providers enabled".
+func (c ChatConfig) Emote7TVEnabled() bool {
+	return c.Emotes == nil || c.Emotes.SevenTV
+}
+
+func (c ChatConfig) EmoteBTTVEnabled() bool {
+	return c.Emotes == nil || c.Emotes.BTTV
+}
+
+func (c ChatConfig) EmoteFFZEnabled() bool {
+	return c.Emotes == nil || c.Emotes.FFZ
+}
+
+func (c ChatConfig) anyEmotesEnabled() bool {
+	return c.Emote7TVEnabled() || c.EmoteBTTVEnabled() || c.EmoteFFZEnabled()
 }
 
 type OriginRuntime struct {
@@ -46,6 +83,7 @@ type AppState struct {
 	order    []string
 	username string
 	password string
+	chat     ChatConfig
 	closed   bool
 }
 

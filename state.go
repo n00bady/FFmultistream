@@ -9,12 +9,12 @@ import (
 
 var (
 	errAlreadyRunning = errors.New("ffmpeg is already running")
-	errNotRunning     = errors.New("ffmpeg is not running")
+	// errNotRunning     = errors.New("ffmpeg is not running")
 	errNoDestinations = errors.New("no destinations configured")
 	errNoEnabled      = errors.New("no enabled destinations")
 	errOriginNotFound = errors.New("origin not found")
-	errDestNotFound   = errors.New("destination not found")
-	errShuttingDown   = errors.New("shutting down")
+	// errDestNotFound   = errors.New("destination not found")
+	errShuttingDown = errors.New("shutting down")
 )
 
 const originLogBuffer = 500
@@ -32,6 +32,7 @@ func newAppState(cfg Config) *AppState {
 		origins:  make(map[string]*OriginRuntime, len(cfg.Origins)),
 		username: cfg.Username,
 		password: cfg.Password,
+		chat:     cfg.Chat,
 	}
 	for _, o := range cfg.Origins {
 		s.origins[o.ID] = &OriginRuntime{
@@ -49,6 +50,21 @@ func (s *AppState) Credentials() (string, string) {
 	return s.username, s.password
 }
 
+// ChatSettings returns a copy of the current chat configuration.
+func (s *AppState) ChatSettings() ChatConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.chat
+}
+
+// UpdateChatSettings replaces the chat configuration. The caller is
+// responsible for persisting it and restarting the chat connectors.
+func (s *AppState) UpdateChatSettings(cfg ChatConfig) {
+	s.mu.Lock()
+	s.chat = cfg
+	s.mu.Unlock()
+}
+
 // configForSave returns a Config suitable for SaveConfig. The caller must not
 // hold any origin runtime locks.
 func (s *AppState) configForSave() Config {
@@ -57,6 +73,7 @@ func (s *AppState) configForSave() Config {
 	cfg := Config{
 		Username: s.username,
 		Password: s.password,
+		Chat:     s.chat,
 	}
 	for _, id := range s.order {
 		rt, ok := s.origins[id]
