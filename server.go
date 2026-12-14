@@ -146,6 +146,7 @@ var flashErrors = map[string]string{
 	"invalid_login":   "Invalid username or password.",
 	"invalid_chat":    "Chat settings are not valid.",
 	"invalid_twitch":  "Twitch channel name is not valid.",
+	"invalid_kick":    "Kick channel name is not valid.",
 	"invalid_youtube": "YouTube video ID or URL is not valid.",
 	"missing_api_key": "A YouTube Data API v3 key is required for YouTube chat.",
 	"invalid_theme":   "Unknown chat overlay theme.",

@@ -1,7 +1,7 @@
 {{define "body"}}
 <div class="section-header chat-section-header">
   <h2>Unified chat</h2>
-  <span class="muted" style="font-size:.8rem;">Twitch + YouTube</span>
+  <span class="muted" style="font-size:.8rem;">Twitch + YouTube + Kick</span>
   <button type="button" class="chat-settings-toggle" id="chat-settings-toggle" aria-expanded="false" aria-controls="chat-settings-panel">Chat Settings</button>
 </div>
 
@@ -12,6 +12,11 @@
         <label for="twitch_channel">Twitch channel</label>
         <input type="text" id="twitch_channel" name="twitch_channel" value="{{.TwitchChannel}}" placeholder="your_channel" autocomplete="off">
         <p class="field-hint">Public chat is read anonymously. Enter a channel name or Twitch URL.</p>
+      </div>
+      <div class="form-row">
+        <label for="kick_channel">Kick channel</label>
+        <input type="text" id="kick_channel" name="kick_channel" value="{{.KickChannel}}" placeholder="your_channel" autocomplete="off">
+        <p class="field-hint">Public chat is read anonymously. Enter a channel name or Kick URL.</p>
       </div>
       <div class="form-row">
         <label for="youtube_video">YouTube live video</label>
@@ -66,6 +71,10 @@
   <span class="chat-source">
     <span class="chat-chip twitch">Twitch</span>
     <span class="badge {{if eq .TwitchStatus "connected"}}active{{else}}paused{{end}}" data-chat-status="twitch">{{.TwitchStatus}}</span>
+  </span>
+  <span class="chat-source">
+    <span class="chat-chip kick">Kick</span>
+    <span class="badge {{if eq .KickStatus "connected"}}active{{else}}paused{{end}}" data-chat-status="kick">{{.KickStatus}}</span>
   </span>
   <span class="chat-source">
     <span class="chat-chip youtube">YouTube</span>
@@ -217,9 +226,10 @@
     time.className = 'chat-time';
     time.textContent = formatTime(m.time);
 
+    const platform = m.platform === 'youtube' ? 'youtube' : (m.platform === 'kick' ? 'kick' : 'twitch');
     const chip = document.createElement('span');
-    chip.className = 'chat-chip ' + (m.platform === 'youtube' ? 'youtube' : 'twitch');
-    chip.textContent = m.platform === 'youtube' ? 'YouTube' : 'Twitch';
+    chip.className = 'chat-chip ' + platform;
+    chip.textContent = platform === 'youtube' ? 'YouTube' : (platform === 'kick' ? 'Kick' : 'Twitch');
 
     const author = document.createElement('span');
     author.className = 'chat-author';

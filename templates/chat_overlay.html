@@ -73,6 +73,7 @@
     text-shadow: none;
   }
   .chip.twitch { background: #9146ff; color: #fff; }
+  .chip.kick { background: #53fc18; color: #101010; }
   .chip.youtube { background: #ff0000; color: #fff; }
   .author { font-weight: 700; }
   .flag {
@@ -110,6 +111,7 @@
     text-shadow: none;
   }
   body.theme-bubbles .msg.twitch { background: #f3ecff; border-color: #d9c7ff; }
+  body.theme-bubbles .msg.kick { background: #efffe9; border-color: #bdf5ac; }
   body.theme-bubbles .msg.youtube { background: #ffecec; border-color: #ffc9c9; }
   body.theme-bubbles .msg-head { gap: 5px; }
   body.theme-bubbles .emote { height: 1.65em; }
@@ -211,7 +213,7 @@
     if (m.seq && m.seq <= lastSeq) return;
     if (m.seq) lastSeq = m.seq;
 
-    const platform = m.platform === 'youtube' ? 'youtube' : 'twitch';
+    const platform = m.platform === 'youtube' ? 'youtube' : (m.platform === 'kick' ? 'kick' : 'twitch');
     const row = document.createElement('div');
     row.className = 'msg ' + platform;
 
@@ -220,7 +222,7 @@
 
     const chip = document.createElement('span');
     chip.className = 'chip ' + platform;
-    chip.textContent = m.platform === 'youtube' ? 'YouTube' : 'Twitch';
+    chip.textContent = m.platform === 'youtube' ? 'YouTube' : (m.platform === 'kick' ? 'Kick' : 'Twitch');
 
     const author = document.createElement('span');
     author.className = 'author';

@@ -15,6 +15,7 @@ import (
 type chatView struct {
 	baseView
 	TwitchChannel    string
+	KickChannel      string
 	YouTubeVideoID   string
 	HasYouTubeAPIKey bool
 	OverlayURL       string
@@ -23,6 +24,7 @@ type chatView struct {
 	EmoteBTTV        bool
 	EmoteFFZ         bool
 	TwitchStatus     string
+	KickStatus       string
 	YouTubeStatus    string
 }
 
@@ -43,6 +45,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	s.render(w, s.tpl.chat, chatView{
 		baseView:         base,
 		TwitchChannel:    cfg.TwitchChannel,
+		KickChannel:      cfg.KickChannel,
 		YouTubeVideoID:   cfg.YouTubeVideoID,
 		HasYouTubeAPIKey: cfg.YouTubeAPIKey != "",
 		OverlayURL:       overlayURL(r, cfg.OverlayToken),
@@ -51,6 +54,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		EmoteBTTV:        cfg.EmoteBTTVEnabled(),
 		EmoteFFZ:         cfg.EmoteFFZEnabled(),
 		TwitchStatus:     statusOr(status, "twitch"),
+		KickStatus:       statusOr(status, "kick"),
 		YouTubeStatus:    statusOr(status, "youtube"),
 	})
 }
@@ -74,6 +78,18 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cfg.TwitchChannel = channel
+	}
+
+	kickRaw := strings.TrimSpace(r.PostFormValue("kick_channel"))
+	if kickRaw == "" {
+		cfg.KickChannel = ""
+	} else {
+		channel := normalizeKickChannel(kickRaw)
+		if channel == "" {
+			redirectFlash(w, r, "/chat", "err", "invalid_kick")
+			return
+		}
+		cfg.KickChannel = channel
 	}
 
 	videoRaw := strings.TrimSpace(r.PostFormValue("youtube_video"))
@@ -130,6 +146,7 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 	// reload the emote maps. Only a source change needs to restart the
 	// connectors.
 	sourceChanged := cfg.TwitchChannel != current.TwitchChannel ||
+		cfg.KickChannel != current.KickChannel ||
 		cfg.YouTubeVideoID != current.YouTubeVideoID ||
 		cfg.YouTubeAPIKey != current.YouTubeAPIKey
 	emoteChanged := cfg.Emote7TVEnabled() != current.Emote7TVEnabled() ||

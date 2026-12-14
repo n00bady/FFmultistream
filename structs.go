@@ -31,9 +31,10 @@ type Config struct {
 	LegacyEnabled      []bool   `toml:"Enabled,omitempty"`
 }
 
-// ChatConfig holds the read-only Twitch/YouTube chat settings.
+// ChatConfig holds the read-only Twitch/Kick/YouTube chat settings.
 type ChatConfig struct {
 	TwitchChannel  string       `toml:"TwitchChannel"`
+	KickChannel    string       `toml:"KickChannel"`
 	YouTubeVideoID string       `toml:"YouTubeVideoID"`
 	YouTubeAPIKey  string       `toml:"YouTubeAPIKey"`
 	OverlayToken   string       `toml:"OverlayToken"`
