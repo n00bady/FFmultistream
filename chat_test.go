@@ -31,6 +31,80 @@ func TestNormalizeTwitchChannel(t *testing.T) {
 	}
 }
 
+func TestNormalizeKickChannel(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"xqc", "xqc"},
+		{"@XQC", "xqc"},
+		{"kick.com/Ninja", "ninja"},
+		{"https://www.kick.com/some-channel_1?foo=bar", "some-channel_1"},
+		{"https://kick.com/xqc/", "xqc"},
+		{"", ""},
+		{"bad channel!", ""},
+		{"https://example.com/xqc", ""},
+		{"kick.com", ""},
+	}
+	for _, c := range cases {
+		if got := normalizeKickChannel(c.in); got != c.want {
+			t.Errorf("normalizeKickChannel(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestParseKickMessage(t *testing.T) {
+	raw := []byte(`{
+		"id":"msg-1",
+		"content":"hello [emote:1082560:xqcHead]",
+		"created_at":"2026-12-11T22:10:24+00:00",
+		"sender":{
+			"username":"Alice",
+			"slug":"alice",
+			"identity":{
+				"color":"#FFD899",
+				"badges":[{"type":"subscriber"}],
+				"badges_v2":[{"name":"moderator","badge_type":"global"}]
+			}
+		}
+	}`)
+
+	msg, ok := parseKickMessage(raw, nil)
+	if !ok {
+		t.Fatal("expected Kick message to parse")
+	}
+	if msg.Platform != "kick" || msg.Author != "Alice" || msg.Color != "#FFD899" {
+		t.Errorf("unexpected message: %#v", msg)
+	}
+	if !msg.Mod || !msg.Sub {
+		t.Errorf("badges not detected: mod=%v sub=%v", msg.Mod, msg.Sub)
+	}
+	if msg.Time != "2026-12-11T22:10:24Z" {
+		t.Errorf("time = %q", msg.Time)
+	}
+	if len(msg.Parts) != 2 || msg.Parts[0].Text != "hello " {
+		t.Fatalf("parts = %#v", msg.Parts)
+	}
+	if msg.Parts[1].Type != "emote" || msg.Parts[1].Name != "xqcHead" {
+		t.Errorf("emote part = %#v", msg.Parts[1])
+	}
+	if want := kickEmoteBase + "1082560/fullsize"; msg.Parts[1].URL != want {
+		t.Errorf("emote URL = %q, want %q", msg.Parts[1].URL, want)
+	}
+
+	if _, ok := parseKickMessage([]byte(`{"content":"   "}`), nil); ok {
+		t.Error("blank Kick messages should be skipped")
+	}
+}
+
+func TestKickPusherURL(t *testing.T) {
+	got := kickPusherURL(kickRealtimeCredentials{AppKey: "app-key", Cluster: "us2"})
+	want := "wss://ws-us2.pusher.com/app/app-key?protocol=7&client=js&version=8.4.0&flash=false"
+	if got != want {
+		t.Errorf("kickPusherURL() = %q, want %q", got, want)
+	}
+}
+
 func TestOverlayTheme(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -223,12 +297,14 @@ func TestTemplatesRenderChatPages(t *testing.T) {
 	data := chatView{
 		baseView:      baseView{NavActive: "chat"},
 		TwitchChannel: "chan",
+		KickChannel:   "kickchan",
 		OverlayURL:    "http://example.test/chat/overlay?token=abc",
 		OverlayTheme:  "default",
 		Emote7TV:      true,
 		EmoteBTTV:     true,
 		EmoteFFZ:      false,
 		TwitchStatus:  "connected",
+		KickStatus:    "connected",
 		YouTubeStatus: "disabled",
 	}
 	if err := tpl.chat.ExecuteTemplate(&buf, "base", data); err != nil {
@@ -248,6 +324,12 @@ func TestTemplatesRenderChatPages(t *testing.T) {
 	}
 	if !bytes.Contains(buf.Bytes(), []byte(`name="overlay_theme"`)) {
 		t.Errorf("chat page missing overlay theme selector")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte(`name="kick_channel"`)) || !bytes.Contains(buf.Bytes(), []byte(`value="kickchan"`)) {
+		t.Errorf("chat page missing Kick channel setting")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte(`data-chat-status="kick"`)) {
+		t.Errorf("chat page missing Kick connection status")
 	}
 	if !bytes.Contains(buf.Bytes(), []byte(`value="default" selected`)) {
 		t.Errorf("chat page should preselect the active overlay theme")

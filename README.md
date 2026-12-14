@@ -42,24 +42,25 @@ Start the origin in the web UI **before** clicking **Start Streaming** in OBS. F
 
 The FFmpeg listener receives the OBS stream and forwards it without re-encoding. Services may take a few seconds to begin receiving it.
 
-## Unified chat (Twitch + YouTube)
+## Unified chat
 
-The **Chat** tab combines Twitch and YouTube live chat in one feed. Every message is tagged with its source platform.
+The **Chat** tab combines **Twitch**, **YouTube** and **Kick** live chat in one feed. Every message is tagged with its source platform.
 
 Open the settings with the **Chat Settings** button. The panel is hidden again after saving.
 
 - **Twitch:** enter a channel name or a `www.twitch.tv` URL. Public chat is read anonymously over IRC; no Twitch login or OAuth token is required.
+- **Kick:** enter a channel name or a `kick.com` URL. Public chat is read anonymously over Kick's realtime chat feed; no Kick login is required.
 - **YouTube:** enter a live video URL/ID and a **YouTube Data API v3** key. Enable the *YouTube Data API v3* in Google Cloud and create an API key. The key is stored in `config.toml`, and chat polling consumes API quota.
 - YouTube chat only works while the video is live and has an accessible live chat.
-- Connection state for both sources is shown above the feed.
-- Changing a chat source restarts the connectors immediately. Changing only the overlay theme or emote providers does not restart them but you have to refresh to see the change.
+- Connection state for each configured source is shown above the feed.
+- Changing a chat source restarts the connectors immediately. Changing only the overlay theme or emote providers does not restart them; reload the OBS browser source after a theme change.
 - The feed pauses auto-scrolling when you scroll up and shows a resume button while paused.
 
 ### Emotes
 
 7TV, BetterTTV (BTTV) and FrankerFaceZ (FFZ) emotes can be enabled independently under **Chat Settings**. All three are enabled by default.
 
-Global and channel emotes are matched by code in both the chat feed and the OBS overlay. Channel emotes load after Twitch connects and reports the channel ID, so a Twitch channel must be configured for channel-specific emotes.
+Global and channel emotes are matched by code in Twitch, Kick and YouTube messages, in both the chat feed and the OBS overlay. Native Kick emotes are rendered from the chat message data. Channel emotes load after Twitch connects and reports the channel ID.
 
 ### OBS browser source
 

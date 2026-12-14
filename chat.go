@@ -151,7 +151,7 @@ type chatManager struct {
 func newChatManager(hub *chatHub) *chatManager {
 	return &chatManager{
 		hub:         hub,
-		status:      map[string]string{"twitch": "disabled", "youtube": "disabled"},
+		status:      map[string]string{"twitch": "disabled", "kick": "disabled", "youtube": "disabled"},
 		youtubeSeen: make(map[string]map[string]struct{}),
 	}
 }
@@ -247,7 +247,7 @@ func (m *chatManager) startLocked(cfg ChatConfig) {
 	m.ctx = ctx
 
 	m.mu.Lock()
-	m.status = map[string]string{"twitch": "disabled", "youtube": "disabled"}
+	m.status = map[string]string{"twitch": "disabled", "kick": "disabled", "youtube": "disabled"}
 	m.mu.Unlock()
 
 	gen := m.startEmotesLocked(ctx, cfg, true)
@@ -261,6 +261,19 @@ func (m *chatManager) startLocked(cfg ChatConfig) {
 			go func() {
 				defer m.wg.Done()
 				m.runTwitch(ctx, channel, gen)
+			}()
+		}
+	}
+
+	if raw := strings.TrimSpace(cfg.KickChannel); raw != "" {
+		if channel := normalizeKickChannel(raw); channel == "" {
+			m.setStatus("kick", "invalid channel")
+		} else {
+			m.setStatus("kick", "connecting…")
+			m.wg.Add(1)
+			go func() {
+				defer m.wg.Done()
+				m.runKick(ctx, channel)
 			}()
 		}
 	}
