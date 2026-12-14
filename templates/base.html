@@ -330,6 +330,9 @@
 
   /* Flash */
   .flash {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
     padding: .65rem 1rem;
     border-radius: var(--radius-sm);
     margin-bottom: 1rem;
@@ -337,11 +340,38 @@
     color: var(--accent);
     border: 1px solid var(--accent-border);
     font-size: .9rem;
+    transition: opacity .3s ease, transform .3s ease;
   }
   .flash.err {
     background: var(--danger-soft);
     color: var(--danger);
     border-color: var(--danger-border);
+  }
+  .flash-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .flash-hide {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  .flash-close {
+    flex-shrink: 0;
+    margin-left: auto;
+    padding: 0 .1rem;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 1.15rem;
+    line-height: 1;
+    cursor: pointer;
+    opacity: .7;
+  }
+  .flash-close:hover,
+  .flash-close:focus-visible {
+    opacity: 1;
   }
 
   /* Logs */
@@ -493,10 +523,38 @@
   </div>
 </header>
 <main class="container">
-  {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
-  {{if .FlashErr}}<div class="flash err">{{.FlashErr}}</div>{{end}}
+  {{if .Flash}}<div class="flash" role="status" data-flash-auto-dismiss><span class="flash-text">{{.Flash}}</span></div>{{end}}
+  {{if .FlashErr}}<div class="flash err" role="alert"><span class="flash-text">{{.FlashErr}}</span><button type="button" class="flash-close" aria-label="Dismiss error" data-flash-close>&times;</button></div>{{end}}
   {{block "body" .}}{{end}}
 </main>
+<script>
+(function () {
+  var FLASH_TIMEOUT = 5000;
+  var FADE_TIME = 300;
+
+  function hide(el) {
+    el.classList.add('flash-hide');
+    window.setTimeout(function () {
+      el.remove();
+    }, FADE_TIME);
+  }
+
+  document.querySelectorAll('[data-flash-auto-dismiss]').forEach(function (el) {
+    window.setTimeout(function () {
+      hide(el);
+    }, FLASH_TIMEOUT);
+  });
+
+  document.querySelectorAll('[data-flash-close]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var flash = btn.closest('.flash');
+      if (flash) {
+        hide(flash);
+      }
+    });
+  });
+})();
+</script>
 </body>
 </html>
 {{end}}
