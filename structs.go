@@ -33,13 +33,14 @@ type Config struct {
 
 // ChatConfig holds the read-only Twitch/Kick/YouTube chat settings.
 type ChatConfig struct {
-	TwitchChannel  string       `toml:"TwitchChannel"`
-	KickChannel    string       `toml:"KickChannel"`
-	YouTubeVideoID string       `toml:"YouTubeVideoID"`
-	YouTubeAPIKey  string       `toml:"YouTubeAPIKey"`
-	OverlayToken   string       `toml:"OverlayToken"`
-	OverlayTheme   string       `toml:"OverlayTheme"`
-	Emotes         *EmoteConfig `toml:"Emotes,omitempty"`
+	TwitchChannel       string       `toml:"TwitchChannel"`
+	KickChannel         string       `toml:"KickChannel"`
+	YouTubeVideoID      string       `toml:"YouTubeVideoID"`
+	YouTubeAPIKey       string       `toml:"YouTubeAPIKey"`
+	YouTubePollInterval string       `toml:"YoutubePollInterval"`
+	OverlayToken        string       `toml:"OverlayToken"`
+	OverlayTheme        string       `toml:"OverlayTheme"`
+	Emotes              *EmoteConfig `toml:"Emotes,omitempty"`
 }
 
 // EmoteConfig toggles the third-party emote providers used by chat and the

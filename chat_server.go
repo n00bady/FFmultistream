@@ -8,24 +8,26 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type chatView struct {
 	baseView
-	TwitchChannel    string
-	KickChannel      string
-	YouTubeVideoID   string
-	HasYouTubeAPIKey bool
-	OverlayURL       string
-	OverlayTheme     string
-	Emote7TV         bool
-	EmoteBTTV        bool
-	EmoteFFZ         bool
-	TwitchStatus     string
-	KickStatus       string
-	YouTubeStatus    string
+	TwitchChannel       string
+	KickChannel         string
+	YouTubeVideoID      string
+	HasYouTubeAPIKey    bool
+	YouTubePollInterval string
+	OverlayURL          string
+	OverlayTheme        string
+	Emote7TV            bool
+	EmoteBTTV           bool
+	EmoteFFZ            bool
+	TwitchStatus        string
+	KickStatus          string
+	YouTubeStatus       string
 }
 
 type chatOverlayView struct {
@@ -40,22 +42,28 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	cfg := s.state.ChatSettings()
 	status := s.chat.Status()
 
+	pollInterval := cfg.YouTubePollInterval
+	if pollInterval == "" {
+		pollInterval = strconv.Itoa(defaultYouTubePollSeconds)
+	}
+
 	base := s.snapshot(r)
 	base.NavActive = "chat"
 	s.render(w, s.tpl.chat, chatView{
-		baseView:         base,
-		TwitchChannel:    cfg.TwitchChannel,
-		KickChannel:      cfg.KickChannel,
-		YouTubeVideoID:   cfg.YouTubeVideoID,
-		HasYouTubeAPIKey: cfg.YouTubeAPIKey != "",
-		OverlayURL:       overlayURL(r, cfg.OverlayToken),
-		OverlayTheme:     normalizeOverlayTheme(cfg.OverlayTheme),
-		Emote7TV:         cfg.Emote7TVEnabled(),
-		EmoteBTTV:        cfg.EmoteBTTVEnabled(),
-		EmoteFFZ:         cfg.EmoteFFZEnabled(),
-		TwitchStatus:     statusOr(status, "twitch"),
-		KickStatus:       statusOr(status, "kick"),
-		YouTubeStatus:    statusOr(status, "youtube"),
+		baseView:            base,
+		TwitchChannel:       cfg.TwitchChannel,
+		KickChannel:         cfg.KickChannel,
+		YouTubeVideoID:      cfg.YouTubeVideoID,
+		HasYouTubeAPIKey:    cfg.YouTubeAPIKey != "",
+		YouTubePollInterval: pollInterval,
+		OverlayURL:          overlayURL(r, cfg.OverlayToken),
+		OverlayTheme:        normalizeOverlayTheme(cfg.OverlayTheme),
+		Emote7TV:            cfg.Emote7TVEnabled(),
+		EmoteBTTV:           cfg.EmoteBTTVEnabled(),
+		EmoteFFZ:            cfg.EmoteFFZEnabled(),
+		TwitchStatus:        statusOr(status, "twitch"),
+		KickStatus:          statusOr(status, "kick"),
+		YouTubeStatus:       statusOr(status, "youtube"),
 	})
 }
 
@@ -104,6 +112,13 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 		cfg.YouTubeVideoID = videoID
 	}
 
+	pollSeconds, err := parseYouTubePollSeconds(r.PostFormValue("youtube_poll_interval"))
+	if err != nil {
+		redirectFlash(w, r, "/chat", "err", "invalid_youtube_poll")
+		return
+	}
+	cfg.YouTubePollInterval = strconv.Itoa(pollSeconds)
+
 	if r.PostFormValue("clear_api_key") != "" {
 		cfg.YouTubeAPIKey = ""
 	} else if key := strings.TrimSpace(r.PostFormValue("youtube_api_key")); key != "" {
@@ -148,7 +163,8 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 	sourceChanged := cfg.TwitchChannel != current.TwitchChannel ||
 		cfg.KickChannel != current.KickChannel ||
 		cfg.YouTubeVideoID != current.YouTubeVideoID ||
-		cfg.YouTubeAPIKey != current.YouTubeAPIKey
+		cfg.YouTubeAPIKey != current.YouTubeAPIKey ||
+		cfg.YouTubePollInterval != current.YouTubePollInterval
 	emoteChanged := cfg.Emote7TVEnabled() != current.Emote7TVEnabled() ||
 		cfg.EmoteBTTVEnabled() != current.EmoteBTTVEnabled() ||
 		cfg.EmoteFFZEnabled() != current.EmoteFFZEnabled()

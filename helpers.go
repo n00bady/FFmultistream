@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -181,6 +182,10 @@ func ensureChatConfig(cfg *Config) bool {
 	}
 	if cfg.Chat.Emotes == nil {
 		cfg.Chat.Emotes = &EmoteConfig{SevenTV: true, BTTV: true, FFZ: true}
+		changed = true
+	}
+	if cfg.Chat.YouTubePollInterval == "" {
+		cfg.Chat.YouTubePollInterval = strconv.Itoa(defaultYouTubePollSeconds)
 		changed = true
 	}
 	return changed

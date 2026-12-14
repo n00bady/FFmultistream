@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -237,6 +238,87 @@ func TestMarkYouTubeSeen(t *testing.T) {
 	}
 	if !m.markYouTubeSeen("other", "message-1") {
 		t.Fatal("IDs are scoped per video")
+	}
+}
+
+func TestParseYouTubePollSeconds(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    int
+		wantErr bool
+	}{
+		{"", defaultYouTubePollSeconds, false},
+		{"   ", defaultYouTubePollSeconds, false},
+		{"1", 0, true},
+		{"2", 2, false},
+		{"15", 15, false},
+		{"60", 60, false},
+		{"0", 0, true},
+		{"61", 0, true},
+		{"abc", 0, true},
+		{"1.5", 0, true},
+	}
+	for _, tc := range cases {
+		got, err := parseYouTubePollSeconds(tc.in)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("parseYouTubePollSeconds(%q) error = nil, want error", tc.in)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("parseYouTubePollSeconds(%q) error = %v", tc.in, err)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("parseYouTubePollSeconds(%q) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestEffectiveYouTubePollInterval(t *testing.T) {
+	cases := []struct {
+		name        string
+		recommended int
+		configured  int
+		want        time.Duration
+	}{
+		{"configured wins over faster recommendation", 2000, 15, 15 * time.Second},
+		{"recommendation wins when slower", 30000, 15, 30 * time.Second},
+		{"recommendation within range", 10000, 20, 20 * time.Second},
+		{"recommendation capped at 60s", 120000, 5, 60 * time.Second},
+		{"minimum 2s", 500, 2, 2 * time.Second},
+		{"missing recommendation falls back to configured", 0, 15, 15 * time.Second},
+	}
+	for _, tc := range cases {
+		if got := effectiveYouTubePollInterval(tc.recommended, tc.configured); got != tc.want {
+			t.Errorf("%s: effectiveYouTubePollInterval(%d, %d) = %v, want %v", tc.name, tc.recommended, tc.configured, got, tc.want)
+		}
+	}
+}
+
+func TestIsYouTubeQuotaError(t *testing.T) {
+	quota := errors.New(`youtube liveChat API: 403 Forbidden: The request cannot be completed because you have exceeded your quota.`)
+	if !isYouTubeQuotaError(quota) {
+		t.Fatal("quota error was not detected")
+	}
+	if isYouTubeQuotaError(errors.New("youtube liveChat API: 500 Internal Server Error")) {
+		t.Fatal("unrelated error was treated as quota exhaustion")
+	}
+	if isYouTubeQuotaError(nil) {
+		t.Fatal("nil error was treated as quota exhaustion")
+	}
+}
+
+func TestNextYouTubeQuotaReset(t *testing.T) {
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Skipf("timezone data unavailable: %v", err)
+	}
+	now := time.Date(2026, time.January, 10, 23, 59, 0, 0, loc)
+	want := time.Date(2026, time.January, 11, 0, 0, 0, 0, loc)
+	if got := nextYouTubeQuotaReset(now); !got.Equal(want) {
+		t.Fatalf("nextYouTubeQuotaReset(%v) = %v, want %v", now, got, want)
 	}
 }
 

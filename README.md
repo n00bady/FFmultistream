@@ -51,9 +51,11 @@ Open the settings with the **Chat Settings** button. The panel is hidden again a
 - **Twitch:** enter a channel name or a `www.twitch.tv` URL. Public chat is read anonymously over IRC; no Twitch login or OAuth token is required.
 - **Kick:** enter a channel name or a `kick.com` URL. Public chat is read anonymously over Kick's realtime chat feed; no Kick login is required.
 - **YouTube:** enter a live video URL/ID and a **YouTube Data API v3** key. Enable the *YouTube Data API v3* in Google Cloud and create an API key. The key is stored in `config.toml`, and chat polling consumes API quota.
+- Set the **YouTube poll interval** in Chat Settings (2–60 seconds). The connector honors YouTube's recommended polling interval when it is longer than the configured value.
+- Quota resets at midnight Pacific Time. Creating another API key in the same Google Cloud project does not add quota. When the daily limit is reached, YouTube chat pauses until the reset and shows `quota exceeded`.
 - YouTube chat only works while the video is live and has an accessible live chat.
 - Connection state for each configured source is shown above the feed.
-- Changing a chat source restarts the connectors immediately. Changing only the overlay theme or emote providers does not restart them; reload the OBS browser source after a theme change.
+- Changing a chat source or the YouTube poll interval restarts the connectors immediately. Changing only the overlay theme or emote providers does not restart them; reload the OBS browser source after a theme change.
 - The feed pauses auto-scrolling when you scroll up and shows a resume button while paused.
 
 ### Emotes

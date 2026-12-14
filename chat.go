@@ -25,6 +25,12 @@ const (
 	chatSubBuffer   = 64
 	twitchIRCHost   = "irc.chat.twitch.tv:6697"
 	youtubeAPIBase  = "https://www.googleapis.com/youtube/v3"
+
+	defaultYouTubePollSeconds = 15
+	minYouTubePollSeconds     = 2
+	maxYouTubePollSeconds     = 60
+	minYouTubePollDuration    = 2 * time.Second
+	maxYouTubePollDuration    = 60 * time.Second
 )
 
 // ChatPart is a run of message text or an inline emote image. Messages are
@@ -144,15 +150,17 @@ type chatManager struct {
 	mu     sync.Mutex
 	status map[string]string
 
-	seenMu      sync.Mutex
-	youtubeSeen map[string]map[string]struct{}
+	seenMu         sync.Mutex
+	youtubeSeen    map[string]map[string]struct{}
+	youtubeChatIDs map[string]string
 }
 
 func newChatManager(hub *chatHub) *chatManager {
 	return &chatManager{
-		hub:         hub,
-		status:      map[string]string{"twitch": "disabled", "kick": "disabled", "youtube": "disabled"},
-		youtubeSeen: make(map[string]map[string]struct{}),
+		hub:            hub,
+		status:         map[string]string{"twitch": "disabled", "kick": "disabled", "youtube": "disabled"},
+		youtubeSeen:    make(map[string]map[string]struct{}),
+		youtubeChatIDs: make(map[string]string),
 	}
 }
 
@@ -194,6 +202,27 @@ func (m *chatManager) youtubeSeenCount(videoID string) int {
 	m.seenMu.Lock()
 	defer m.seenMu.Unlock()
 	return len(m.youtubeSeen[videoID])
+}
+
+func (m *chatManager) youtubeChatID(videoID string) string {
+	m.seenMu.Lock()
+	defer m.seenMu.Unlock()
+	return m.youtubeChatIDs[videoID]
+}
+
+func (m *chatManager) setYouTubeChatID(videoID, chatID string) {
+	if videoID == "" || chatID == "" {
+		return
+	}
+	m.seenMu.Lock()
+	m.youtubeChatIDs[videoID] = chatID
+	m.seenMu.Unlock()
+}
+
+func (m *chatManager) clearYouTubeChatID(videoID string) {
+	m.seenMu.Lock()
+	delete(m.youtubeChatIDs, videoID)
+	m.seenMu.Unlock()
 }
 
 func (m *chatManager) setStatus(platform, text string) {
@@ -280,6 +309,11 @@ func (m *chatManager) startLocked(cfg ChatConfig) {
 
 	rawVideo := strings.TrimSpace(cfg.YouTubeVideoID)
 	apiKey := strings.TrimSpace(cfg.YouTubeAPIKey)
+	pollSeconds, err := parseYouTubePollSeconds(cfg.YouTubePollInterval)
+	if err != nil {
+		log.Printf("chat: youtube poll interval %q: %v; using %ds", cfg.YouTubePollInterval, err, defaultYouTubePollSeconds)
+		pollSeconds = defaultYouTubePollSeconds
+	}
 	if rawVideo != "" {
 		videoID, err := normalizeYouTubeVideoID(rawVideo)
 		switch {
@@ -292,7 +326,7 @@ func (m *chatManager) startLocked(cfg ChatConfig) {
 			m.wg.Add(1)
 			go func() {
 				defer m.wg.Done()
-				m.runYouTube(ctx, videoID, apiKey)
+				m.runYouTube(ctx, videoID, apiKey, pollSeconds)
 			}()
 		}
 	}
@@ -627,37 +661,115 @@ func validHexColor(s string) bool {
 // YouTube Data API v3 live chat (read-only)
 // ---------------------------------------------------------------------------
 
+func parseYouTubePollSeconds(raw string) (int, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return defaultYouTubePollSeconds, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < minYouTubePollSeconds || n > maxYouTubePollSeconds {
+		return 0, fmt.Errorf("must be between %d and %d seconds", minYouTubePollSeconds, maxYouTubePollSeconds)
+	}
+	return n, nil
+}
+
+// effectiveYouTubePollInterval honors the API's recommended polling interval
+// but never polls faster than the configured number of seconds.
+func effectiveYouTubePollInterval(recommendedMillis, configuredSeconds int) time.Duration {
+	interval := time.Duration(recommendedMillis) * time.Millisecond
+	if interval < minYouTubePollDuration {
+		interval = minYouTubePollDuration
+	}
+	if interval > maxYouTubePollDuration {
+		interval = maxYouTubePollDuration
+	}
+	configured := time.Duration(configuredSeconds) * time.Second
+	if configured < minYouTubePollDuration {
+		configured = minYouTubePollDuration
+	}
+	if configured > interval {
+		interval = configured
+	}
+	if interval > maxYouTubePollDuration {
+		interval = maxYouTubePollDuration
+	}
+	return interval
+}
+
+func nextYouTubeQuotaReset(now time.Time) time.Time {
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		loc = time.FixedZone("PT", -8*60*60)
+	}
+	t := now.In(loc)
+	return time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc)
+}
+
+func (m *chatManager) waitForYouTubeQuota(ctx context.Context, videoID, apiKey string, err error) bool {
+	reset := nextYouTubeQuotaReset(time.Now())
+	text := redactAPIkey(err.Error(), apiKey)
+	m.setStatus("youtube", "quota exceeded")
+	log.Printf("chat: youtube %q: %s; pausing until %s", videoID, text, reset.Format(time.RFC3339))
+	wait := time.Until(reset) + time.Minute
+	if wait < time.Minute {
+		wait = time.Minute
+	}
+	return sleepCtx(ctx, wait)
+}
+
+// isYouTubeQuotaError reports whether the API rejected the request because
+// the project's daily quota is exhausted. The API error body (included by
+// apiErrorSnippet) contains the word "quota" in Google's message.
+func isYouTubeQuotaError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "quota")
+}
+
 func (m *chatManager) reportYouTubeError(videoID, apiKey string, err error) {
 	text := redactAPIkey(err.Error(), apiKey)
 	log.Printf("chat: youtube %q: %s", videoID, text)
 	m.setStatus("youtube", "error: "+text)
 }
 
-func (m *chatManager) runYouTube(ctx context.Context, videoID, apiKey string) {
+func (m *chatManager) runYouTube(ctx context.Context, videoID, apiKey string, pollSeconds int) {
 	client := &http.Client{Timeout: 20 * time.Second}
 	backoff := 10 * time.Second
+	pageFailures := 0
 	// Mark only the very first page for this video as backlog. Reconnects and
 	// source-only restarts publish unseen messages normally so the overlay
 	// does not miss them.
 	firstSession := m.youtubeSeenCount(videoID) == 0
 
 	for ctx.Err() == nil {
-		liveChatID, err := fetchYouTubeLiveChatID(ctx, client, videoID, apiKey)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			m.reportYouTubeError(videoID, apiKey, err)
-			if !sleepCtx(ctx, backoff) {
-				return
-			}
-			if backoff < 60*time.Second {
-				backoff *= 2
-				if backoff > 60*time.Second {
-					backoff = 60 * time.Second
+		liveChatID := m.youtubeChatID(videoID)
+		if liveChatID == "" {
+			var err error
+			liveChatID, err = fetchYouTubeLiveChatID(ctx, client, videoID, apiKey)
+			if err != nil {
+				if ctx.Err() != nil {
+					return
 				}
+				if isYouTubeQuotaError(err) {
+					if !m.waitForYouTubeQuota(ctx, videoID, apiKey, err) {
+						return
+					}
+					continue
+				}
+				m.reportYouTubeError(videoID, apiKey, err)
+				if !sleepCtx(ctx, backoff) {
+					return
+				}
+				if backoff < 60*time.Second {
+					backoff *= 2
+					if backoff > 60*time.Second {
+						backoff = 60 * time.Second
+					}
+				}
+				continue
 			}
-			continue
+			m.setYouTubeChatID(videoID, liveChatID)
 		}
 
 		m.setStatus("youtube", "connected")
@@ -666,14 +778,26 @@ func (m *chatManager) runYouTube(ctx context.Context, videoID, apiKey string) {
 		pageToken := ""
 		firstPage := true
 		for ctx.Err() == nil {
-			msgs, next, interval, offline, err := fetchYouTubeChatPage(ctx, client, liveChatID, apiKey, pageToken)
+			msgs, next, interval, offline, err := fetchYouTubeChatPage(ctx, client, liveChatID, apiKey, pageToken, pollSeconds)
 			if err != nil {
 				if ctx.Err() != nil {
 					return
 				}
+				if isYouTubeQuotaError(err) {
+					if !m.waitForYouTubeQuota(ctx, videoID, apiKey, err) {
+						return
+					}
+					break
+				}
 				m.reportYouTubeError(videoID, apiKey, err)
+				pageFailures++
+				if pageFailures >= 3 {
+					m.clearYouTubeChatID(videoID)
+					pageFailures = 0
+				}
 				break
 			}
+			pageFailures = 0
 			pageToken = next
 			backlog := firstSession && firstPage
 			for _, msg := range msgs {
@@ -690,6 +814,7 @@ func (m *chatManager) runYouTube(ctx context.Context, videoID, apiKey string) {
 
 			if offline {
 				m.setStatus("youtube", "stream offline")
+				m.clearYouTubeChatID(videoID)
 				break
 			}
 			if !sleepCtx(ctx, interval) {
@@ -768,11 +893,11 @@ type youtubeChatPage struct {
 	} `json:"items"`
 }
 
-func fetchYouTubeChatPage(ctx context.Context, client *http.Client, liveChatID, apiKey, pageToken string) ([]ChatMessage, string, time.Duration, bool, error) {
+func fetchYouTubeChatPage(ctx context.Context, client *http.Client, liveChatID, apiKey, pageToken string, pollSeconds int) ([]ChatMessage, string, time.Duration, bool, error) {
 	q := url.Values{}
 	q.Set("liveChatId", liveChatID)
 	q.Set("part", "snippet,authorDetails")
-	q.Set("maxResults", "200")
+	q.Set("maxResults", "2000")
 	q.Set("key", apiKey)
 	if pageToken != "" {
 		q.Set("pageToken", pageToken)
@@ -826,8 +951,7 @@ func fetchYouTubeChatPage(ctx context.Context, client *http.Client, liveChatID, 
 		})
 	}
 
-	interval := time.Duration(page.PollingIntervalMillis) * time.Millisecond
-	interval = min(max(interval, 2*time.Second), 30*time.Second)
+	interval := effectiveYouTubePollInterval(page.PollingIntervalMillis, pollSeconds)
 
 	return msgs, page.NextPageToken, interval, page.OfflineAt != "", nil
 }

@@ -29,6 +29,11 @@
         <p class="field-hint">Live chat polling consumes YouTube Data API quota.</p>
       </div>
       <div class="form-row">
+        <label for="youtube_poll_interval">YouTube poll interval (seconds)</label>
+        <input type="number" id="youtube_poll_interval" name="youtube_poll_interval" value="{{.YouTubePollInterval}}" placeholder="15" min="2" max="60" step="1" autocomplete="off">
+        <p class="field-hint">Seconds between chat polls (2–60). Higher values use less API quota; 15 is a good default.</p>
+      </div>
+      <div class="form-row">
         <label for="overlay_theme">OBS overlay theme</label>
         <select id="overlay_theme" name="overlay_theme">
           <option value="default" {{if eq .OverlayTheme "default"}}selected{{end}}>Default</option>
