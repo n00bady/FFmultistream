@@ -31,7 +31,6 @@
     --radius: 8px;
     --radius-sm: 6px;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .25);
-    --shadow: 0 4px 16px rgba(0, 0, 0, .35);
   }
 
   * { box-sizing: border-box; }
@@ -164,19 +163,6 @@
   .origin-card .dest-list { margin-top: .5rem; }
   .origin-card .dest-empty { margin-top: .5rem; padding: 1.2rem 1rem; }
 
-  /* Stream hero (legacy) */
-  .stream-hero {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 1.1rem 1.25rem;
-    gap: .85rem;
-    background: transparent;
-    border: none;
-    box-shadow: none;
-  }
-  .hero-action { display: flex; }
-  .hero-info { display: flex; flex-direction: column; gap: .45rem; min-width: 0; }
   .hero-origin { display: flex; align-items: center; gap: .4rem; min-width: 0; }
   .hero-origin .kbd { font-size: .95rem; padding: .2rem .55rem; }
 
@@ -278,7 +264,6 @@
     padding: .42rem .55rem;
   }
   button.ghost:hover, .btn.ghost:hover { background: var(--surface-2); color: var(--text); }
-  .btn-lg { padding: .6rem 1.2rem; font-size: .95rem; }
 
   /* Forms */
   .form-row { margin-bottom: 1rem; }
@@ -398,7 +383,6 @@
     border-radius: 4px;
     font-size: .85em;
   }
-  .row-actions { display: flex; gap: .55rem; align-items: center; flex-wrap: wrap; }
 
   /* Chat */
   .chat-settings { margin-bottom: 1rem; }
@@ -501,7 +485,6 @@
   .chat-hint code { word-break: break-all; }
 
   @media (max-width: 600px) {
-    .stream-hero { flex-direction: column; align-items: flex-start; gap: .85rem; }
     .dest { grid-template-columns: 1fr; }
     .dest-actions { flex-wrap: wrap; }
   }

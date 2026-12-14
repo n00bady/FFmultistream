@@ -33,14 +33,8 @@ type ChatroomStruct struct {
 	ID int64 `json:"id"`
 }
 
-type UserStruct struct {
-	Username string `json:"username"`
-}
-
 type kickChannelResponse struct {
-	Slug     string         `json:"slug"`
 	Chatroom ChatroomStruct `json:"chatroom"`
-	User     UserStruct     `json:"user"`
 }
 
 type kickRealtimeCredentials struct {
@@ -49,9 +43,8 @@ type kickRealtimeCredentials struct {
 }
 
 type kickBadge struct {
-	Type      string `json:"type"`
-	Name      string `json:"name"`
-	BadgeType string `json:"badge_type"`
+	Type string `json:"type"`
+	Name string `json:"name"`
 }
 
 type IdentityStruct struct {
@@ -69,7 +62,6 @@ type SenderStruct struct {
 type kickChatMessage struct {
 	ID        string       `json:"id"`
 	Content   string       `json:"content"`
-	Type      string       `json:"type"`
 	CreatedAt string       `json:"created_at"`
 	Sender    SenderStruct `json:"sender"`
 }

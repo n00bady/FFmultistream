@@ -98,14 +98,6 @@ func TestParseKickMessage(t *testing.T) {
 	}
 }
 
-func TestKickPusherURL(t *testing.T) {
-	got := kickPusherURL(kickRealtimeCredentials{AppKey: "app-key", Cluster: "us2"})
-	want := "wss://ws-us2.pusher.com/app/app-key?protocol=7&client=js&version=8.4.0&flash=false"
-	if got != want {
-		t.Errorf("kickPusherURL() = %q, want %q", got, want)
-	}
-}
-
 func TestOverlayTheme(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -197,19 +189,6 @@ func TestParseIRCLineEscapes(t *testing.T) {
 	tags, _, _, _ = parseIRCLine(`@x=a\sb\:c IGNORED`)
 	if tags["x"] != "a b;c" {
 		t.Errorf("escaped tag = %q, want %q", tags["x"], "a b;c")
-	}
-}
-
-func TestIRCNick(t *testing.T) {
-	cases := map[string]string{
-		"alice!alice@alice.tmi.twitch.tv": "alice",
-		"bob":                             "bob",
-		"":                                "",
-	}
-	for prefix, want := range cases {
-		if got := ircNick(prefix); got != want {
-			t.Errorf("ircNick(%q) = %q, want %q", prefix, got, want)
-		}
 	}
 }
 

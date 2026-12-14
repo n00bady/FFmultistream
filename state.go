@@ -9,12 +9,10 @@ import (
 
 var (
 	errAlreadyRunning = errors.New("ffmpeg is already running")
-	// errNotRunning     = errors.New("ffmpeg is not running")
 	errNoDestinations = errors.New("no destinations configured")
 	errNoEnabled      = errors.New("no enabled destinations")
 	errOriginNotFound = errors.New("origin not found")
-	// errDestNotFound   = errors.New("destination not found")
-	errShuttingDown = errors.New("shutting down")
+	errShuttingDown   = errors.New("shutting down")
 )
 
 const originLogBuffer = 500
@@ -296,9 +294,6 @@ func (s *AppState) BeginRun(oid string) (context.Context, []string, *ringBuffer,
 
 	if rt.deleting {
 		return nil, nil, nil, errOriginNotFound
-	}
-	if rt.running {
-		return nil, nil, nil, errAlreadyRunning
 	}
 	if rt.running {
 		return nil, nil, nil, errAlreadyRunning
