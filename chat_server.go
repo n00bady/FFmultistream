@@ -142,7 +142,7 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 		FFZ:     r.PostFormValue("emotes_ffz") != "",
 	}
 
-	if r.PostFormValue("regenerate_token") != "" || cfg.OverlayToken == "" {
+	if cfg.OverlayToken == "" {
 		cfg.OverlayToken = randomHex(24)
 	}
 
@@ -175,6 +175,45 @@ func (s *Server) handleChatSettings(w http.ResponseWriter, r *http.Request) {
 		s.chat.RefreshEmotes(cfg)
 	}
 	redirectFlash(w, r, "/chat", "msg", "chat_saved")
+}
+
+// handleChatOverlayToken rotates the overlay token immediately. The chat
+// settings form only needs to submit the token on first use, so the button
+// next to the OBS browser source URL can call this without saving the form.
+func (s *Server) handleChatOverlayToken(w http.ResponseWriter, r *http.Request) {
+	cfg := s.state.ChatSettings()
+	cfg.OverlayToken = randomHex(24)
+
+	toSave := s.state.configForSave()
+	toSave.Chat = cfg
+	if err := SaveConfig(toSave); err != nil {
+		log.Printf("SaveConfig failed: %v", err)
+		if wantsJSON(r) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"error":"save_failed"}`)
+			return
+		}
+		redirectFlash(w, r, "/chat", "err", "save_failed")
+		return
+	}
+
+	s.state.UpdateChatSettings(cfg)
+
+	if wantsJSON(r) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(struct {
+			URL string `json:"url"`
+		}{URL: overlayURL(r, cfg.OverlayToken)})
+		return
+	}
+	redirectFlash(w, r, "/chat", "msg", "chat_token_regenerated")
+}
+
+func wantsJSON(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "application/json")
 }
 
 func (s *Server) handleChatStatus(w http.ResponseWriter, r *http.Request) {

@@ -66,7 +66,7 @@ Global and channel emotes are matched by code in Twitch, Kick and YouTube messag
 
 ### OBS browser source
 
-1. Open **Chat**, click **Chat Settings**, and copy the **OBS browser source** URL.
+1. Open **Chat**, click **Chat Settings**, and copy the **Browser source URL** under **OBS overlay**.
 2. In OBS, add a **Browser** source and paste the URL.
 3. Set the width and height to your canvas and leave the background transparent.
 4. The overlay is anchored to the bottom and shows the most recent 15 messages, oldest first. Each message uses two lines: the platform, flags and author, then the message contents.
@@ -79,7 +79,7 @@ Choose an overlay theme under **Chat Settings**:
 
 The Bubbles and Terminal themes load free fonts from Google Fonts and fall back to system fonts when offline. Reload the OBS browser source after changing the theme.
 
-The overlay URL contains a random token, so OBS does not need to log in to the web UI. Use **Regenerate overlay token** to invalidate old URLs.
+The overlay URL contains a random token, so OBS does not need to log in to the web UI. Use the **Regenerate token** button next to the URL to invalidate old URLs.
 
 ## Flags
 

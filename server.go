@@ -77,6 +77,7 @@ func (s *Server) routes() *http.ServeMux {
 
 	mux.HandleFunc("GET /chat", s.handleChat)
 	mux.HandleFunc("POST /chat/settings", s.handleChatSettings)
+	mux.HandleFunc("POST /chat/overlay/token", s.handleChatOverlayToken)
 	mux.HandleFunc("GET /chat/events", s.handleChatEvents)
 	mux.HandleFunc("GET /chat/status", s.handleChatStatus)
 	mux.HandleFunc("GET /chat/overlay", s.handleChatOverlay)
@@ -119,17 +120,18 @@ func (s *Server) revokeSession(token string) {
 }
 
 var flashMessages = map[string]string{
-	"origin_added":   "Origin added.",
-	"origin_deleted": "Origin deleted.",
-	"added":          "Destination added.",
-	"saved":          "Saved.",
-	"deleted":        "Destination deleted.",
-	"started":        "Stream started.",
-	"stopped":        "Stream stopped.",
-	"paused":         "Destination paused.",
-	"resumed":        "Destination resumed.",
-	"logged_out":     "Signed out.",
-	"chat_saved":     "Chat settings saved.",
+	"origin_added":           "Origin added.",
+	"origin_deleted":         "Origin deleted.",
+	"added":                  "Destination added.",
+	"saved":                  "Saved.",
+	"deleted":                "Destination deleted.",
+	"started":                "Stream started.",
+	"stopped":                "Stream stopped.",
+	"paused":                 "Destination paused.",
+	"resumed":                "Destination resumed.",
+	"logged_out":             "Signed out.",
+	"chat_saved":             "Chat settings saved.",
+	"chat_token_regenerated": "Overlay token regenerated. Update the OBS browser source URL.",
 }
 
 var flashErrors = map[string]string{

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -386,6 +387,20 @@ func TestTemplatesRenderChatPages(t *testing.T) {
 	if !bytes.Contains(buf.Bytes(), []byte(`name="overlay_theme"`)) {
 		t.Errorf("chat page missing overlay theme selector")
 	}
+	if bytes.Contains(buf.Bytes(), []byte(`name="regenerate_token"`)) {
+		t.Errorf("chat page should not use a regenerate token checkbox")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte(`id="overlay-token-regenerate"`)) {
+		t.Errorf("chat page missing regenerate token button")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte(`id="overlay-url"`)) {
+		t.Errorf("chat page missing OBS browser source URL")
+	}
+	for _, title := range []string{"Chat sources", "YouTube", "OBS overlay", "Third-party emotes"} {
+		if !bytes.Contains(buf.Bytes(), []byte(title)) {
+			t.Errorf("chat page missing %q settings group", title)
+		}
+	}
 	if !bytes.Contains(buf.Bytes(), []byte(`name="kick_channel"`)) || !bytes.Contains(buf.Bytes(), []byte(`value="kickchan"`)) {
 		t.Errorf("chat page missing Kick channel setting")
 	}
@@ -490,4 +505,53 @@ func TestOverlayTokenAuth(t *testing.T) {
 			t.Errorf("Location = %q, want /login", loc)
 		}
 	})
+}
+
+func TestChatOverlayTokenRegeneration(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv("HOME", tmp)
+	t.Setenv("AppData", tmp)
+
+	state := newAppState(Config{Chat: ChatConfig{OverlayToken: "old-token"}})
+	tpl, err := loadTemplates()
+	if err != nil {
+		t.Fatalf("loadTemplates: %v", err)
+	}
+	srv := newServer(state, tpl)
+	defer srv.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "http://example.com/chat/overlay/token", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: srv.createSession()})
+	req.Header.Set("Origin", "http://example.com")
+	req.Header.Set("Accept", "application/json")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var body struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+
+	token := state.ChatSettings().OverlayToken
+	if token == "" || token == "old-token" {
+		t.Fatalf("token was not regenerated: %q", token)
+	}
+	if want := "token=" + url.QueryEscape(token); !strings.Contains(body.URL, want) {
+		t.Errorf("response URL = %q, want it to contain %q", body.URL, want)
+	}
+
+	saved, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if saved.Chat.OverlayToken != token {
+		t.Errorf("saved token = %q, want %q", saved.Chat.OverlayToken, token)
+	}
 }

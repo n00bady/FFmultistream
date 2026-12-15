@@ -388,12 +388,61 @@
   .chat-settings { margin-bottom: 1rem; }
   .chat-section-header { flex-wrap: wrap; }
   .chat-settings-toggle { margin-left: auto; }
+  .chat-settings .settings-group + .settings-group {
+    margin-top: 1.25rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--border);
+  }
+  .chat-settings .settings-title {
+    margin: 0 0 .7rem;
+    font-size: .78rem;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
   .chat-settings .form-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-    gap: 1rem;
+    gap: .9rem 1rem;
   }
-  .chat-emote-toggles { display: flex; flex-wrap: wrap; gap: .45rem 1rem; padding-top: .3rem; }
+  .chat-settings .overlay-grid {
+    grid-template-columns: minmax(190px, 1fr) minmax(280px, 2fr);
+  }
+  .chat-settings .form-row { margin-bottom: 0; }
+  .chat-settings .form-actions {
+    flex-wrap: wrap;
+    margin-top: 1.25rem;
+    padding-top: 1.1rem;
+    border-top: 1px solid var(--border);
+  }
+  .form-label {
+    margin: 0 0 .35rem;
+    font-size: .82rem;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .check-row {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    margin: .5rem 0 0;
+    font-weight: 400;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .overlay-url-row {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    flex-wrap: wrap;
+  }
+  .overlay-url-row .kbd {
+    flex: 1 1 16rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .chat-emote-toggles { display: flex; flex-wrap: wrap; gap: .45rem 1rem; }
   .chat-emote-toggles label {
     display: inline-flex;
     align-items: center;
@@ -482,11 +531,11 @@
     padding: 0 .25rem;
   }
   .chat-conn { margin-left: auto; }
-  .chat-hint code { word-break: break-all; }
 
   @media (max-width: 600px) {
     .dest { grid-template-columns: 1fr; }
     .dest-actions { flex-wrap: wrap; }
+    .chat-settings .overlay-grid { grid-template-columns: 1fr; }
   }
 </style>
 </head>

@@ -1,75 +1,89 @@
 {{define "body"}}
 <div class="section-header chat-section-header">
   <h2>Unified chat</h2>
-  <span class="muted" style="font-size:.8rem;">Twitch + YouTube + Kick</span>
   <button type="button" class="chat-settings-toggle" id="chat-settings-toggle" aria-expanded="false" aria-controls="chat-settings-panel">Chat Settings</button>
 </div>
 
 <div class="card card-pad chat-settings" id="chat-settings-panel" hidden>
   <form method="post" action="/chat/settings">
-    <div class="form-grid">
-      <div class="form-row">
-        <label for="twitch_channel">Twitch channel</label>
-        <input type="text" id="twitch_channel" name="twitch_channel" value="{{.TwitchChannel}}" placeholder="your_channel" autocomplete="off">
-        <p class="field-hint">Public chat is read anonymously. Enter a channel name or Twitch URL.</p>
-      </div>
-      <div class="form-row">
-        <label for="kick_channel">Kick channel</label>
-        <input type="text" id="kick_channel" name="kick_channel" value="{{.KickChannel}}" placeholder="your_channel" autocomplete="off">
-        <p class="field-hint">Public chat is read anonymously. Enter a channel name or Kick URL.</p>
-      </div>
-      <div class="form-row">
-        <label for="youtube_video">YouTube live video</label>
-        <input type="text" id="youtube_video" name="youtube_video" value="{{.YouTubeVideoID}}" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
-        <p class="field-hint">Paste the live video URL or ID while the stream is live.</p>
-      </div>
-      <div class="form-row">
-        <label for="youtube_api_key">YouTube Data API v3 key</label>
-        <input type="password" id="youtube_api_key" name="youtube_api_key" value="" placeholder="{{if .HasYouTubeAPIKey}}saved — leave blank to keep{{else}}required for YouTube chat{{end}}" autocomplete="off">
-        <p class="field-hint">Live chat polling consumes YouTube Data API quota.</p>
-      </div>
-      <div class="form-row">
-        <label for="youtube_poll_interval">YouTube poll interval (seconds)</label>
-        <input type="number" id="youtube_poll_interval" name="youtube_poll_interval" value="{{.YouTubePollInterval}}" placeholder="15" min="2" max="60" step="1" autocomplete="off">
-        <p class="field-hint">Seconds between chat polls (2–60). Higher values use less API quota; 15 is a good default.</p>
-      </div>
-      <div class="form-row">
-        <label for="overlay_theme">OBS overlay theme</label>
-        <select id="overlay_theme" name="overlay_theme">
-          <option value="default" {{if eq .OverlayTheme "default"}}selected{{end}}>Default</option>
-          <option value="bubbles" {{if eq .OverlayTheme "bubbles"}}selected{{end}}>Bubbles</option>
-          <option value="terminal" {{if eq .OverlayTheme "terminal"}}selected{{end}}>Terminal</option>
-        </select>
-        <p class="field-hint">Reload the OBS browser source after changing the theme.</p>
-      </div>
-      <div class="form-row">
-        <label>Third-party emotes</label>
-        <div class="chat-emote-toggles">
-          <label><input type="checkbox" name="emotes_7tv" value="1" {{if .Emote7TV}}checked{{end}}> 7TV</label>
-          <label><input type="checkbox" name="emotes_bttv" value="1" {{if .EmoteBTTV}}checked{{end}}> BTTV</label>
-          <label><input type="checkbox" name="emotes_ffz" value="1" {{if .EmoteFFZ}}checked{{end}}> FFZ</label>
+    <section class="settings-group">
+      <h3 class="settings-title">Chat sources</h3>
+      <div class="form-grid">
+        <div class="form-row">
+          <label for="twitch_channel">Twitch channel</label>
+          <input type="text" id="twitch_channel" name="twitch_channel" value="{{.TwitchChannel}}" placeholder="your_channel" autocomplete="off">
+          <p class="field-hint">Public chat is read anonymously. Enter a channel name or Twitch URL.</p>
         </div>
-        <p class="field-hint">Match emote codes in the chat feed and the OBS overlay. Channel emotes load when Twitch connects.</p>
+        <div class="form-row">
+          <label for="kick_channel">Kick channel</label>
+          <input type="text" id="kick_channel" name="kick_channel" value="{{.KickChannel}}" placeholder="your_channel" autocomplete="off">
+          <p class="field-hint">Public chat is read anonymously. Enter a channel name or Kick URL.</p>
+        </div>
       </div>
-    </div>
+    </section>
+
+    <section class="settings-group">
+      <h3 class="settings-title">YouTube</h3>
+      <div class="form-grid">
+        <div class="form-row">
+          <label for="youtube_video">Live video</label>
+          <input type="text" id="youtube_video" name="youtube_video" value="{{.YouTubeVideoID}}" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
+          <p class="field-hint">Paste the live video URL or ID while the stream is live.</p>
+        </div>
+        <div class="form-row">
+          <label for="youtube_api_key">Data API v3 key</label>
+          <input type="password" id="youtube_api_key" name="youtube_api_key" value="" placeholder="{{if .HasYouTubeAPIKey}}saved — leave blank to keep{{else}}required for YouTube chat{{end}}" autocomplete="off">
+          {{if .HasYouTubeAPIKey}}
+          <label class="check-row"><input type="checkbox" name="clear_api_key" value="1"> Remove saved API key</label>
+          {{end}}
+          <p class="field-hint">Live chat polling consumes YouTube Data API quota.</p>
+        </div>
+        <div class="form-row">
+          <label for="youtube_poll_interval">Poll interval (seconds)</label>
+          <input type="number" id="youtube_poll_interval" name="youtube_poll_interval" value="{{.YouTubePollInterval}}" placeholder="15" min="2" max="60" step="1" autocomplete="off">
+          <p class="field-hint">Seconds between chat polls (2–60). Higher values use less API quota; 15 is a good default.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-group">
+      <h3 class="settings-title">OBS overlay</h3>
+      <div class="form-grid overlay-grid">
+        <div class="form-row">
+          <label for="overlay_theme">Theme</label>
+          <select id="overlay_theme" name="overlay_theme">
+            <option value="default" {{if eq .OverlayTheme "default"}}selected{{end}}>Default</option>
+            <option value="bubbles" {{if eq .OverlayTheme "bubbles"}}selected{{end}}>Bubbles</option>
+            <option value="terminal" {{if eq .OverlayTheme "terminal"}}selected{{end}}>Terminal</option>
+          </select>
+          <p class="field-hint">Reload the OBS browser source after changing the theme.</p>
+        </div>
+        <div class="form-row">
+          <span class="form-label">Browser source URL</span>
+          <div class="overlay-url-row">
+            <code class="kbd" id="overlay-url">{{.OverlayURL}}</code>
+            <button type="button" class="ghost" data-copy="overlay-url">Copy</button>
+            <button type="button" class="ghost" id="overlay-token-regenerate" title="Generate a new URL and invalidate the current one">Regenerate token</button>
+          </div>
+          <p class="field-hint">Add this URL as a browser source in OBS. Regenerating the token invalidates the old URL.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-group">
+      <h3 class="settings-title">Third-party emotes</h3>
+      <div class="chat-emote-toggles">
+        <label><input type="checkbox" name="emotes_7tv" value="1" {{if .Emote7TV}}checked{{end}}> 7TV</label>
+        <label><input type="checkbox" name="emotes_bttv" value="1" {{if .EmoteBTTV}}checked{{end}}> BTTV</label>
+        <label><input type="checkbox" name="emotes_ffz" value="1" {{if .EmoteFFZ}}checked{{end}}> FFZ</label>
+      </div>
+      <p class="field-hint">Match emote codes in the chat feed and the OBS overlay. Channel emotes load when Twitch connects.</p>
+    </section>
+
     <div class="form-actions">
       <input type="submit" class="primary" value="Save chat settings">
-      {{if .HasYouTubeAPIKey}}
-      <label style="display:flex;align-items:center;gap:.35rem;margin:0;color:var(--text-muted);font-weight:400;">
-        <input type="checkbox" name="clear_api_key" value="1"> Remove saved API key
-      </label>
-      {{end}}
-      <label style="display:flex;align-items:center;gap:.35rem;margin:0;color:var(--text-muted);font-weight:400;">
-        <input type="checkbox" name="regenerate_token" value="1"> Regenerate overlay token
-      </label>
     </div>
   </form>
-
-  <p class="field-hint chat-hint" style="margin-top:1rem;">
-    OBS browser source:
-    <code class="kbd" id="overlay-url">{{.OverlayURL}}</code>
-    <button type="button" class="ghost" data-copy="overlay-url">Copy</button>
-  </p>
 </div>
 
 <div class="chat-meta">
@@ -337,6 +351,41 @@
       }).catch(function () {});
     });
   });
+
+  const regenerateToken = document.getElementById('overlay-token-regenerate');
+  if (regenerateToken) {
+    regenerateToken.addEventListener('click', function () {
+      const urlEl = document.getElementById('overlay-url');
+      if (!urlEl) return;
+
+      function finish(label) {
+        const old = regenerateToken.textContent;
+        regenerateToken.textContent = label;
+        setTimeout(function () {
+          regenerateToken.textContent = old;
+          regenerateToken.disabled = false;
+        }, 1200);
+      }
+
+      regenerateToken.disabled = true;
+      fetch('/chat/overlay/token', {
+        method: 'POST',
+        headers: { 'Accept': 'application/json' },
+        credentials: 'same-origin'
+      })
+        .then(function (r) {
+          if (!r.ok) throw new Error('token regeneration failed');
+          return r.json();
+        })
+        .then(function (data) {
+          if (data && data.url) urlEl.textContent = data.url;
+          finish('Regenerated');
+        })
+        .catch(function () {
+          finish('Failed');
+        });
+    });
+  }
 })();
 </script>
 {{end}}
