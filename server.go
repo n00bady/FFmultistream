@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"html/template"
 	"log"
@@ -65,6 +66,7 @@ func (s *Server) Close() {
 func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.handleIndex)
+	mux.HandleFunc("GET /ffmpeg/status", s.handleFFmpegStatus)
 
 	mux.HandleFunc("GET /origins/new", s.handleAddOriginForm)
 	mux.HandleFunc("POST /origins", s.handleAddOrigin)
@@ -157,6 +159,7 @@ var flashErrors = map[string]string{
 
 type baseView struct {
 	Origins   []OriginView
+	FFmpeg    FFmpegStatus
 	Flash     string
 	FlashErr  string
 	NavActive string
@@ -198,6 +201,7 @@ type logsView struct {
 }
 
 type loginView struct {
+	FFmpeg    FFmpegStatus
 	Flash     string
 	FlashErr  string
 	NavActive string
@@ -206,6 +210,7 @@ type loginView struct {
 func (s *Server) snapshot(r *http.Request) baseView {
 	return baseView{
 		Origins:  s.state.Snapshot(),
+		FFmpeg:   s.state.FFmpegStatus(),
 		Flash:    flashMessages[r.URL.Query().Get("msg")],
 		FlashErr: flashErrors[r.URL.Query().Get("err")],
 	}
@@ -248,6 +253,12 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	base := s.snapshot(r)
 	base.NavActive = "home"
 	s.render(w, s.tpl.index, indexView{baseView: base})
+}
+
+func (s *Server) handleFFmpegStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(s.state.FFmpegStatus())
 }
 
 func (s *Server) handleAddOriginForm(w http.ResponseWriter, r *http.Request) {
@@ -547,6 +558,7 @@ func (s *Server) handleLoginGET(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, s.tpl.login, loginView{
+		FFmpeg:    s.state.FFmpegStatus(),
 		Flash:     flashMessages[r.URL.Query().Get("msg")],
 		FlashErr:  flashErrors[r.URL.Query().Get("err")],
 		NavActive: "login",

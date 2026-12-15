@@ -53,7 +53,12 @@ func startFFmpeg(appState *AppState, oid string) error {
 	if err != nil {
 		return err
 	}
-	defer appState.MarkStopped(oid)
+	defer func() {
+		if err != nil {
+			appState.MarkFFmpegError(oid, err.Error())
+		}
+		appState.MarkStopped(oid)
+	}()
 
 	log.Printf("ffmpeg [origin=%s] %v", oid, args)
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
@@ -75,7 +80,11 @@ func startFFmpeg(appState *AppState, oid string) error {
 	}
 
 	log.Printf("Starting FFmpeg [origin=%s] with PID: %d", oid, cmd.Process.Pid)
-	go scanIntoLogs(stderrPipe, logs)
+	go scanIntoLogs(stderrPipe, logs, func(line string) {
+		if isFFmpegInputReady(line) {
+			appState.MarkFFmpegRunning(oid)
+		}
+	})
 
 	waitErr := cmd.Wait()
 	if waitErr != nil && ctx.Err() != context.Canceled {
@@ -84,13 +93,22 @@ func startFFmpeg(appState *AppState, oid string) error {
 	return nil
 }
 
-func scanIntoLogs(r io.Reader, buf *ringBuffer) {
+// isFFmpegInputReady reports the stderr line ffmpeg prints once it has opened
+// the RTMP input, which means OBS has connected and the stream is flowing.
+func isFFmpegInputReady(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), "Input #")
+}
+
+func scanIntoLogs(r io.Reader, buf *ringBuffer, onLine func(string)) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		line := scanner.Text()
 		if buf != nil {
 			buf.Append(line)
+		}
+		if onLine != nil {
+			onLine(line)
 		}
 		fmt.Fprintln(os.Stderr, line)
 	}

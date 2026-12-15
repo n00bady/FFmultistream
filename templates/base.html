@@ -58,13 +58,21 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 1rem;
+  }
+  header.site .brand {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    min-width: 0;
   }
   header.site h1 {
     margin: 0;
     font-size: .95rem;
     font-weight: 600;
     letter-spacing: -.01em;
+    white-space: nowrap;
   }
   header.site h1 .dot {
     display: inline-block;
@@ -213,8 +221,11 @@
     border-radius: 999px;
     border: 1px solid transparent;
   }
-  .badge.active { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
-  .badge.paused { background: var(--warning-soft); color: var(--warning); border-color: var(--warning-border); }
+  .badge.active, .badge.running { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
+  .badge.paused, .badge.waiting { background: var(--warning-soft); color: var(--warning); border-color: var(--warning-border); }
+  .badge.stopped { background: var(--surface-2); color: var(--text-muted); border-color: var(--border-strong); }
+  .badge.error { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+  .ffmpeg-status { white-space: nowrap; }
   .badge .dot {
     width: 6px; height: 6px; border-radius: 50%;
     background: currentColor;
@@ -542,7 +553,14 @@
 <body>
 <header class="site">
   <div class="container inner">
-    <h1><span class="dot"></span>FFmultistream</h1>
+    <div class="brand">
+      <h1><span class="dot"></span>FFmultistream</h1>
+      {{if .FFmpeg.Label}}
+	  <span class="badge ffmpeg-status {{.FFmpeg.State}}" id="ffmpeg-status" data-state="{{.FFmpeg.State}}" data-live="{{if ne .NavActive "login"}}true{{end}}" title="{{.FFmpeg.Detail}}">
+        <span class="dot"></span><span class="ffmpeg-status-label">FFmpeg Status: {{.FFmpeg.Label}}</span>
+      </span>
+      {{end}}
+    </div>
     <nav class="tabs">
       {{if ne .NavActive "login"}}
       <a href="/" class="{{if eq .NavActive "home"}}active{{end}}">Streams</a>
@@ -585,6 +603,29 @@
       }
     });
   });
+
+  var ffmpegStatus = document.getElementById('ffmpeg-status');
+  if (ffmpegStatus && ffmpegStatus.dataset.live === 'true') {
+    var refreshFFmpegStatus = function () {
+      fetch('/ffmpeg/status', {
+        headers: { 'Accept': 'application/json' },
+        credentials: 'same-origin'
+      })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (status) {
+          if (!status || !status.state) return;
+          ffmpegStatus.title = status.detail || '';
+          if (ffmpegStatus.dataset.state === status.state) return;
+          ffmpegStatus.dataset.state = status.state;
+          ffmpegStatus.className = 'badge ffmpeg-status ' + status.state;
+          var label = ffmpegStatus.querySelector('.ffmpeg-status-label');
+          if (label) label.textContent = status.label || status.state;
+        })
+        .catch(function () {});
+    };
+    refreshFFmpegStatus();
+    window.setInterval(refreshFFmpegStatus, 3000);
+  }
 })();
 </script>
 </body>
