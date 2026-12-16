@@ -74,6 +74,8 @@ type OriginRuntime struct {
 	origin   Origin
 	cancel   context.CancelFunc
 	running  bool
+	phase    ffmpegPhase
+	lastErr  string
 	deleting bool
 	done     chan struct{}
 	logs     *ringBuffer

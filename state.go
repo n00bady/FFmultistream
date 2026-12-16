@@ -17,6 +17,26 @@ var (
 
 const originLogBuffer = 500
 
+type ffmpegPhase string
+
+// stopped - self explanatory
+// waiting - waiting to receive input from OBS
+// running - actively forwarding the input stream
+// error   - any ffmpeg error
+const (
+	ffmpegStopped ffmpegPhase = "stopped"
+	ffmpegWaiting ffmpegPhase = "waiting"
+	ffmpegRunning ffmpegPhase = "running"
+	ffmpegError   ffmpegPhase = "error"
+)
+
+// FFmpegStatus is the aggregate status shown in the site header.
+type FFmpegStatus struct {
+	State  string `json:"state"`
+	Label  string `json:"label"`
+	Detail string `json:"detail"`
+}
+
 // OriginView is a read-only snapshot of an origin suitable for rendering.
 type OriginView struct {
 	ID           string
@@ -35,6 +55,7 @@ func newAppState(cfg Config) *AppState {
 	for _, o := range cfg.Origins {
 		s.origins[o.ID] = &OriginRuntime{
 			origin: cloneOrigin(o),
+			phase:  ffmpegStopped,
 			logs:   newRingBuffer(originLogBuffer),
 		}
 		s.order = append(s.order, o.ID)
@@ -61,6 +82,49 @@ func (s *AppState) UpdateChatSettings(cfg ChatConfig) {
 	s.mu.Lock()
 	s.chat = cfg
 	s.mu.Unlock()
+}
+
+// FFmpegStatus aggregates the origins into a single header state.
+// The priority is error > running > waiting > stopped
+func (s *AppState) FFmpegStatus() FFmpegStatus {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var waiting, running, errored bool
+	errDetail := ""
+	for _, id := range s.order {
+		rt, ok := s.origins[id]
+		if !ok {
+			continue
+		}
+		rt.mu.Lock()
+		switch rt.phase {
+		case ffmpegError:
+			errored = true
+			if errDetail == "" {
+				errDetail = rt.lastErr
+			}
+		case ffmpegRunning:
+			running = true
+		case ffmpegWaiting:
+			waiting = true
+		}
+		rt.mu.Unlock()
+	}
+
+	switch {
+	case errored:
+		if errDetail == "" {
+			errDetail = "FFmpeg failed."
+		}
+		return FFmpegStatus{State: "error", Label: "Error", Detail: errDetail}
+	case running:
+		return FFmpegStatus{State: "running", Label: "Running", Detail: "FFmpeg is forwarding the OBS stream."}
+	case waiting:
+		return FFmpegStatus{State: "waiting", Label: "Waiting for OBS", Detail: "FFmpeg is listening for the OBS stream."}
+	default:
+		return FFmpegStatus{State: "stopped", Label: "Stopped", Detail: "FFmpeg is not running."}
+	}
 }
 
 // configForSave returns a Config suitable for SaveConfig. The caller must not
@@ -146,6 +210,7 @@ func (s *AppState) AddOrigin(rtmpURL string) string {
 	}
 	s.origins[id] = &OriginRuntime{
 		origin: Origin{ID: id, URL: rtmpURL},
+		phase:  ffmpegStopped,
 		logs:   newRingBuffer(originLogBuffer),
 	}
 	s.order = append(s.order, id)
@@ -308,6 +373,8 @@ func (s *AppState) BeginRun(oid string) (context.Context, []string, *ringBuffer,
 	ctx, cancel := context.WithCancel(context.Background())
 	rt.cancel = cancel
 	rt.running = true
+	rt.phase = ffmpegWaiting
+	rt.lastErr = ""
 	rt.done = make(chan struct{})
 
 	return ctx, buildFFmpegArgs(rt.origin), rt.logs, nil
@@ -345,6 +412,29 @@ func (s *AppState) MarkStopped(oid string) {
 		return
 	}
 	rt.markStopped()
+}
+
+func (s *AppState) MarkFFmpegRunning(oid string) {
+	rt, ok := s.lookup(oid)
+	if !ok {
+		return
+	}
+	rt.mu.Lock()
+	if rt.running && rt.phase == ffmpegWaiting {
+		rt.phase = ffmpegRunning
+	}
+	rt.mu.Unlock()
+}
+
+func (s *AppState) MarkFFmpegError(oid, message string) {
+	rt, ok := s.lookup(oid)
+	if !ok {
+		return
+	}
+	rt.mu.Lock()
+	rt.phase = ffmpegError
+	rt.lastErr = message
+	rt.mu.Unlock()
 }
 
 func (s *AppState) StopOrigin(oid string) <-chan struct{} {
@@ -394,6 +484,9 @@ func (rt *OriginRuntime) markStopped() {
 	rt.mu.Lock()
 	rt.running = false
 	rt.cancel = nil
+	if rt.phase != ffmpegError {
+		rt.phase = ffmpegStopped
+	}
 	done := rt.done
 	rt.done = nil
 	rt.mu.Unlock()
