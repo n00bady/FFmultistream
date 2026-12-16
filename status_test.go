@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func testOrigin(id string) Origin {
@@ -119,6 +120,167 @@ func TestFFmpegStatusEndpoint(t *testing.T) {
 	}
 	if got.State != "running" || got.Label != "Running" {
 		t.Fatalf("status = %#v, want running", got)
+	}
+}
+
+func TestIndexRendersOriginStateHooks(t *testing.T) {
+	tpl, err := loadTemplates()
+	if err != nil {
+		t.Fatalf("loadTemplates: %v", err)
+	}
+	view := OriginView{
+		ID:       "o1",
+		URL:      "rtmp://127.0.0.1:1935/live",
+		Running:  true,
+		Stopping: true,
+	}
+	var buf bytes.Buffer
+	if err := tpl.index.ExecuteTemplate(&buf, "base", indexView{baseView: baseView{
+		NavActive: "home",
+		Origins:   []OriginView{view},
+		FFmpeg:    FFmpegStatus{State: "running", Label: "Running"},
+	}}); err != nil {
+		t.Fatalf("render index: %v", err)
+	}
+	for _, want := range []string{
+		`data-origin-id="o1"`,
+		`data-origin-badge`,
+		`badge stopping`,
+		`Stopping…`,
+		`data-origin-action`,
+		`data-start-url="/origins/o1/start"`,
+		`data-stop-url="/origins/o1/stop"`,
+		`disabled`,
+	} {
+		if !bytes.Contains(buf.Bytes(), []byte(want)) {
+			t.Errorf("index missing %q", want)
+		}
+	}
+}
+
+func TestOriginStoppingState(t *testing.T) {
+	state := newAppState(Config{Origins: []Origin{testOrigin("o1")}})
+	if _, _, _, err := state.BeginRun("o1"); err != nil {
+		t.Fatalf("BeginRun: %v", err)
+	}
+	state.MarkFFmpegRunning("o1")
+
+	if done := state.StopOrigin("o1"); done == nil {
+		t.Fatal("StopOrigin returned nil done channel")
+	}
+	// The process is still alive, so the aggregate status must stay running
+	// until markStopped runs.
+	assertFFmpegState(t, state, "running")
+	view, ok := state.OriginView("o1")
+	if !ok || !view.Running || !view.Stopping {
+		t.Fatalf("origin view = %#v, want running and stopping", view)
+	}
+
+	state.MarkStopped("o1")
+	view, _ = state.OriginView("o1")
+	if view.Running || view.Stopping {
+		t.Fatalf("origin view = %#v, want stopped", view)
+	}
+	assertFFmpegState(t, state, "stopped")
+}
+
+func TestOriginsStatusEndpoint(t *testing.T) {
+	state := newAppState(Config{Origins: []Origin{testOrigin("o1")}})
+	if _, _, _, err := state.BeginRun("o1"); err != nil {
+		t.Fatalf("BeginRun: %v", err)
+	}
+	state.MarkFFmpegRunning("o1")
+	state.StopOrigin("o1")
+
+	tpl, err := loadTemplates()
+	if err != nil {
+		t.Fatalf("loadTemplates: %v", err)
+	}
+	srv := newServer(state, tpl)
+	defer srv.Close()
+	session := srv.createSession()
+
+	getStatuses := func() []OriginStatus {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/origins/status", nil)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+		var got []OriginStatus
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode statuses: %v", err)
+		}
+		return got
+	}
+
+	got := getStatuses()
+	if len(got) != 1 || got[0].ID != "o1" || !got[0].Running || !got[0].Stopping {
+		t.Fatalf("statuses = %#v, want running+stopping", got)
+	}
+
+	state.MarkStopped("o1")
+	got = getStatuses()
+	if len(got) != 1 || got[0].Running || got[0].Stopping {
+		t.Fatalf("statuses = %#v, want stopped", got)
+	}
+}
+
+func TestStopStreamWaitsForOriginToExit(t *testing.T) {
+	state := newAppState(Config{Origins: []Origin{testOrigin("o1")}})
+	if _, _, _, err := state.BeginRun("o1"); err != nil {
+		t.Fatalf("BeginRun: %v", err)
+	}
+
+	tpl, err := loadTemplates()
+	if err != nil {
+		t.Fatalf("loadTemplates: %v", err)
+	}
+	srv := newServer(state, tpl)
+	defer srv.Close()
+	session := srv.createSession()
+
+	postStop := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/origins/o1/stop", nil)
+		req.Header.Set("Origin", "http://"+req.Host)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- postStop() }()
+
+	select {
+	case rec := <-done:
+		t.Fatalf("stop handler returned before ffmpeg exited (status %d)", rec.Code)
+	case <-time.After(150 * time.Millisecond):
+	}
+	if !state.OriginRunning("o1") {
+		t.Fatal("origin stopped before markStopped")
+	}
+
+	state.MarkStopped("o1")
+	var rec *httptest.ResponseRecorder
+	select {
+	case rec = <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stop handler did not return after ffmpeg exited")
+	}
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("stop status = %d, want 303", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != "/?msg=stopped" {
+		t.Fatalf("stop redirect = %q, want /?msg=stopped", loc)
+	}
+
+	// A second Stop from a stale tab should be a no-op success.
+	rec = postStop()
+	if loc := rec.Header().Get("Location"); loc != "/?msg=stopped" {
+		t.Fatalf("second stop redirect = %q, want /?msg=stopped", loc)
 	}
 }
 

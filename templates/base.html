@@ -222,7 +222,7 @@
     border: 1px solid transparent;
   }
   .badge.active, .badge.running { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
-  .badge.paused, .badge.waiting { background: var(--warning-soft); color: var(--warning); border-color: var(--warning-border); }
+  .badge.paused, .badge.waiting, .badge.stopping { background: var(--warning-soft); color: var(--warning); border-color: var(--warning-border); }
   .badge.stopped { background: var(--surface-2); color: var(--text-muted); border-color: var(--border-strong); }
   .badge.error { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
   .ffmpeg-status { white-space: nowrap; }
@@ -250,6 +250,7 @@
   }
   button:hover, input[type=submit]:hover, .btn:hover { background: var(--surface-2); border-color: var(--text-soft); }
   button:active, input[type=submit]:active, .btn:active { transform: translateY(1px); }
+  button:disabled, input[type=submit]:disabled, .btn:disabled { opacity: .55; cursor: default; transform: none; }
   button.primary, input[type=submit].primary, .btn.primary {
     background: var(--accent); border-color: var(--accent); color: #0b1020;
   }
@@ -625,6 +626,62 @@
     };
     refreshFFmpegStatus();
     window.setInterval(refreshFFmpegStatus, 3000);
+  }
+
+  var originCards = Array.prototype.slice.call(document.querySelectorAll('[data-origin-id]'));
+  if (originCards.length) {
+    var applyOriginStatus = function (status) {
+      var card = null;
+      for (var i = 0; i < originCards.length; i++) {
+        if (originCards[i].dataset.originId === status.id) {
+          card = originCards[i];
+          break;
+        }
+      }
+      if (!card) return;
+
+      var badge = card.querySelector('[data-origin-badge]');
+      if (badge) {
+        var label = badge.querySelector('[data-origin-badge-label]');
+        if (status.stopping) {
+          badge.className = 'badge stopping';
+          if (label) label.textContent = 'Stopping…';
+        } else if (status.running) {
+          badge.className = 'badge active';
+          if (label) label.textContent = 'Running';
+        } else {
+          badge.className = 'badge paused';
+          if (label) label.textContent = 'Stopped';
+        }
+      }
+
+      var form = card.querySelector('[data-origin-action]');
+      var submit = form ? form.querySelector('[data-origin-submit]') : null;
+      if (!form || !submit) return;
+      if (status.stopping) {
+        submit.disabled = true;
+        return;
+      }
+      form.action = status.running ? form.dataset.stopUrl : form.dataset.startUrl;
+      submit.value = status.running ? 'Stop' : 'Start';
+      submit.className = status.running ? 'danger' : 'success';
+      submit.disabled = false;
+    };
+
+    var refreshOrigins = function () {
+      fetch('/origins/status', {
+        headers: { 'Accept': 'application/json' },
+        credentials: 'same-origin'
+      })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (statuses) {
+          if (!statuses) return;
+          statuses.forEach(applyOriginStatus);
+        })
+        .catch(function () {});
+    };
+    refreshOrigins();
+    window.setInterval(refreshOrigins, 3000);
   }
 })();
 </script>

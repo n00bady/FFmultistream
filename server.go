@@ -67,6 +67,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.handleIndex)
 	mux.HandleFunc("GET /ffmpeg/status", s.handleFFmpegStatus)
+	mux.HandleFunc("GET /origins/status", s.handleOriginsStatus)
 
 	mux.HandleFunc("GET /origins/new", s.handleAddOriginForm)
 	mux.HandleFunc("POST /origins", s.handleAddOrigin)
@@ -146,6 +147,7 @@ var flashErrors = map[string]string{
 	"no_enabled":           "All destinations are paused.",
 	"save_failed":          "Failed to save configuration.",
 	"start_failed":         "Failed to start ffmpeg.",
+	"stop_timeout":         "FFmpeg did not stop in time.",
 	"forbidden":            "Request rejected (cross-origin).",
 	"invalid_login":        "Invalid username or password.",
 	"invalid_chat":         "Chat settings are not valid.",
@@ -259,6 +261,12 @@ func (s *Server) handleFFmpegStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(s.state.FFmpegStatus())
+}
+
+func (s *Server) handleOriginsStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(s.state.OriginStatuses())
 }
 
 func (s *Server) handleAddOriginForm(w http.ResponseWriter, r *http.Request) {
@@ -467,12 +475,38 @@ func (s *Server) handleStartStream(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleStopStream(w http.ResponseWriter, r *http.Request) {
 	oid := r.PathValue("oid")
-	if !s.state.OriginRunning(oid) {
-		redirectFlash(w, r, "/", "err", "not_running")
+	view, ok := s.state.OriginView(oid)
+	if !ok {
+		redirectFlash(w, r, "/", "err", "not_found")
 		return
 	}
-	s.state.StopOrigin(oid)
+	if !view.Running {
+		// Make stopping an already-stopped origin as success so a stale tab
+		// does not return an unesesary error.
+		redirectFlash(w, r, "/", "msg", "stopped")
+		return
+	}
+	if !waitOriginStopped(s.state.StopOrigin(oid)) {
+		redirectFlash(w, r, "/", "err", "stop_timeout")
+		return
+	}
 	redirectFlash(w, r, "/", "msg", "stopped")
+}
+
+// waitOriginStopped waits for the origin's current ffmpeg run to exit
+func waitOriginStopped(done <-chan struct{}) bool {
+	if done == nil {
+		return true
+	}
+	t := time.NewTimer(ffmpegStopGrace + time.Second)
+	defer t.Stop()
+
+	select {
+	case <-done:
+		return true
+	case <-t.C:
+		return false
+	}
 }
 
 func (s *Server) handleToggleDestination(w http.ResponseWriter, r *http.Request) {
@@ -494,8 +528,9 @@ func (s *Server) handleToggleDestination(w http.ResponseWriter, r *http.Request)
 	}
 
 	if wasRunning {
-		if done := s.state.StopOrigin(oid); done != nil {
-			<-done
+		if !waitOriginStopped(s.state.StopOrigin(oid)) {
+			redirectFlash(w, r, "/", "err", "stop_timeout")
+			return
 		}
 		view, ok := s.state.OriginView(oid)
 		if ok {

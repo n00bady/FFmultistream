@@ -59,13 +59,25 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 
+		// Stop ffmpeg while the HTTP server drains: ffmpeg can take up to
+		// ffmpegStopGrace to exit after SIGINT.
+		stopped := make(chan struct{})
+		go func() {
+			state.Stop()
+			close(stopped)
+		}()
+
 		// Stop accepting requests
 		if err := httpServer.Shutdown(ctx); err != nil {
 			log.Println("http server shutdown error: ", err)
 			_ = httpServer.Close()
 		}
 
-		state.Stop()
+		select {
+		case <-stopped:
+		case <-ctx.Done():
+			log.Println("timed out waiting for FFmpeg to stop")
+		}
 	}()
 
 	ln, err := net.Listen("tcp", *addr)

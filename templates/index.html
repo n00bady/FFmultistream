@@ -10,7 +10,7 @@
 
 {{if .Origins}}
   {{range $oi, $o := .Origins}}
-    <div class="card origin-card">
+    <div class="card origin-card" data-origin-id="{{$o.ID}}">
       <div class="origin-head">
         <div class="origin-info">
           <div class="hero-origin">
@@ -20,23 +20,19 @@
                 <path d="M12.146.146a.5.5 0 01.708 0l3 3a.5.5 0 010 .708l-10 10a.5.5 0 01-.168.11l-5 2a.5.5 0 01-.65-.65l2-5a.5.5 0 01.11-.168l10-10zM11.207 2.5L13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 01.5.5v.5h.5a.5.5 0 01.5.5v.5h.293l6.5-6.5z"/>
               </svg>
             </a>
-            {{if $o.Running}}
-              <span class="badge active"><span class="dot"></span>Running</span>
+            {{if $o.Stopping}}
+              <span class="badge stopping" data-origin-badge><span class="dot"></span><span data-origin-badge-label>Stopping…</span></span>
+            {{else if $o.Running}}
+              <span class="badge active" data-origin-badge><span class="dot"></span><span data-origin-badge-label>Running</span></span>
             {{else}}
-              <span class="badge paused"><span class="dot"></span>Stopped</span>
+              <span class="badge paused" data-origin-badge><span class="dot"></span><span data-origin-badge-label>Stopped</span></span>
             {{end}}
           </div>
         </div>
         <div class="origin-actions">
-          {{if $o.Running}}
-          <form class="inline" method="post" action="/origins/{{$o.ID}}/stop">
-            <input type="submit" class="danger" value="Stop">
+          <form class="inline" method="post" action="/origins/{{$o.ID}}/{{if $o.Running}}stop{{else}}start{{end}}" data-origin-action data-start-url="/origins/{{$o.ID}}/start" data-stop-url="/origins/{{$o.ID}}/stop">
+            <input type="submit" data-origin-submit class="{{if $o.Running}}danger{{else}}success{{end}}" value="{{if $o.Running}}Stop{{else}}Start{{end}}"{{if $o.Stopping}} disabled{{end}}>
           </form>
-          {{else}}
-          <form class="inline" method="post" action="/origins/{{$o.ID}}/start">
-            <input type="submit" class="success" value="Start">
-          </form>
-          {{end}}
           <a class="btn ghost" href="/origins/{{$o.ID}}/logs">Logs</a>
           <form class="inline" method="post" action="/origins/{{$o.ID}}/delete" onsubmit="return confirm('Delete this origin and all its destinations?');">
             <input type="submit" class="danger" value="Delete">

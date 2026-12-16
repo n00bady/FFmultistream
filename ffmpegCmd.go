@@ -10,7 +10,13 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"time"
 )
+
+// ffmpegStopGrace is how long ffmpeg gets to exit after SIGINT before it is
+// killed. Its graceful shutdown can block indefinitely while an RTMP
+// destination is stalled, so the stop path must not wait on it forever.
+const ffmpegStopGrace = 5 * time.Second
 
 func buildFFmpegArgs(o Origin) []string {
 	args := []string{
@@ -62,6 +68,7 @@ func startFFmpeg(appState *AppState, oid string) error {
 
 	log.Printf("ffmpeg [origin=%s] %v", oid, args)
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd.WaitDelay = ffmpegStopGrace
 	cmd.Cancel = func() error {
 		if runtime.GOOS == "windows" {
 			return cmd.Process.Kill()

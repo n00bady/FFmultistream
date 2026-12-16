@@ -22,12 +22,14 @@ type ffmpegPhase string
 // stopped - self explanatory
 // waiting - waiting to receive input from OBS
 // running - actively forwarding the input stream
+// stopping - stop requested, ffmpeg is still shutting down
 // error   - any ffmpeg error
 const (
-	ffmpegStopped ffmpegPhase = "stopped"
-	ffmpegWaiting ffmpegPhase = "waiting"
-	ffmpegRunning ffmpegPhase = "running"
-	ffmpegError   ffmpegPhase = "error"
+	ffmpegStopped  ffmpegPhase = "stopped"
+	ffmpegWaiting  ffmpegPhase = "waiting"
+	ffmpegRunning  ffmpegPhase = "running"
+	ffmpegStopping ffmpegPhase = "stopping"
+	ffmpegError    ffmpegPhase = "error"
 )
 
 // FFmpegStatus is the aggregate status shown in the site header.
@@ -43,6 +45,15 @@ type OriginView struct {
 	URL          string
 	Destinations []Destination
 	Running      bool
+	Stopping     bool
+}
+
+// OriginStatus is the minimal live state the index page needs to keep its
+// Start/Stop controls in sync without a full reload.
+type OriginStatus struct {
+	ID       string `json:"id"`
+	Running  bool   `json:"running"`
+	Stopping bool   `json:"stopping"`
 }
 
 func newAppState(cfg Config) *AppState {
@@ -106,6 +117,10 @@ func (s *AppState) FFmpegStatus() FFmpegStatus {
 			}
 		case ffmpegRunning:
 			running = true
+		case ffmpegStopping:
+			// The process is still alive, so keep reporting Running until it
+			// has actually exited.
+			running = true
 		case ffmpegWaiting:
 			waiting = true
 		}
@@ -165,6 +180,7 @@ func (s *AppState) Snapshot() []OriginView {
 			URL:          rt.origin.URL,
 			Destinations: append([]Destination(nil), rt.origin.Destinations...),
 			Running:      rt.running,
+			Stopping:     rt.phase == ffmpegStopping,
 		})
 		rt.mu.Unlock()
 	}
@@ -183,7 +199,29 @@ func (s *AppState) OriginView(oid string) (OriginView, bool) {
 		URL:          rt.origin.URL,
 		Destinations: append([]Destination(nil), rt.origin.Destinations...),
 		Running:      rt.running,
+		Stopping:     rt.phase == ffmpegStopping,
 	}, true
+}
+
+// OriginStatuses returns the live state of every origin in declared order.
+func (s *AppState) OriginStatuses() []OriginStatus {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]OriginStatus, 0, len(s.order))
+	for _, id := range s.order {
+		rt, ok := s.origins[id]
+		if !ok {
+			continue
+		}
+		rt.mu.Lock()
+		out = append(out, OriginStatus{
+			ID:       rt.origin.ID,
+			Running:  rt.running,
+			Stopping: rt.phase == ffmpegStopping,
+		})
+		rt.mu.Unlock()
+	}
+	return out
 }
 
 func (s *AppState) lookup(oid string) (*OriginRuntime, bool) {
@@ -472,6 +510,9 @@ func (rt *OriginRuntime) stop() <-chan struct{} {
 	cancel := rt.cancel
 	done := rt.done
 	id := rt.origin.ID
+	if cancel != nil && rt.phase != ffmpegError {
+		rt.phase = ffmpegStopping
+	}
 	rt.mu.Unlock()
 	if cancel != nil {
 		cancel()
