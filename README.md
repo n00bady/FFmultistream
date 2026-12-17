@@ -105,4 +105,6 @@ go build .
 - Probably should use a ring buffer for chat history.
 - The chat overlay URL is built from the request Host, so an auto-opened 127.0.0.1 UI produces a loopback-only URL.
 - Implement user defined ffmpeg options. (in the web UI too)
+- Check [@cyberofficial](https://github.com/cyberofficial)'s security reports.
+- OBS disconnecting closes the origin's FFmpeg process, consinder restarting after only closing it if the user presses stop.
 - Add re-enconding options ???
