@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -22,6 +23,12 @@ const (
 	kickRealtimeAPI = "https://web.kick.com/api/v1/realtime/channels/"
 	kickEmoteBase   = "https://files.kick.com/emotes/"
 	kickUserAgent   = "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0"
+
+	// Kick's Pusher connection can be silent for long stretches. Client-side
+	// pings keep it alive and surface a dead peer before the read deadline.
+	kickPingPeriod = 30 * time.Second
+	kickWriteWait  = 10 * time.Second
+	kickReadWait   = 3 * time.Minute
 )
 
 var (
@@ -218,7 +225,13 @@ func (m *chatManager) runKick(ctx context.Context, channel string) {
 		}
 		if err != nil {
 			log.Printf("chat: kick %q: %v", channel, err)
-			m.setStatus("kick", "error: "+err.Error())
+			if isTransientChatError(err) {
+				// An idle timeout or dropped socket is normal for a long-lived
+				// websocket; reconnect quietly instead of showing a hard error.
+				m.setStatus("kick", "reconnecting…")
+			} else {
+				m.setStatus("kick", "error: "+err.Error())
+			}
 		} else {
 			m.setStatus("kick", "disconnected, retrying…")
 		}
@@ -230,6 +243,28 @@ func (m *chatManager) runKick(ctx context.Context, channel string) {
 			backoff = 60 * time.Second
 		}
 	}
+}
+
+// isTransientChatError reports whether err is an expected network hiccup
+// (idle timeout, closed socket, aborted connection) rather than a real
+// configuration or protocol failure.
+func isTransientChatError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	return websocket.IsCloseError(err,
+		websocket.CloseNormalClosure,
+		websocket.CloseGoingAway,
+		websocket.CloseAbnormalClosure,
+		websocket.CloseNoStatusReceived,
+	)
 }
 
 func (m *chatManager) kickSession(ctx context.Context, client *http.Client, channel string) (bool, error) {
@@ -260,24 +295,40 @@ func (m *chatManager) kickSession(ctx context.Context, client *http.Client, chan
 	sessionDone := make(chan struct{})
 	defer close(sessionDone)
 	go func() {
-		select {
-		case <-ctx.Done():
-			_ = conn.Close()
-		case <-sessionDone:
+		t := time.NewTicker(kickPingPeriod)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				_ = conn.Close()
+				return
+			case <-sessionDone:
+				return
+			case <-t.C:
+				// WriteControl is safe to call alongside the read loop's
+				// writes, unlike WriteJSON.
+				if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(kickWriteWait)); err != nil {
+					_ = conn.Close()
+					return
+				}
+			}
 		}
 	}()
 
 	conn.SetReadLimit(1 << 20)
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(kickReadWait))
+	})
 	connected := false
 	for {
-		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Minute))
+		_ = conn.SetReadDeadline(time.Now().Add(kickReadWait))
 		_, raw, err := conn.ReadMessage()
 		if err != nil {
 			if ctx.Err() != nil {
 				return connected, nil
 			}
 			if errors.Is(err, io.EOF) {
-				return connected, errors.New("kick closed the connection")
+				return connected, fmt.Errorf("kick closed the connection: %w", io.EOF)
 			}
 			return connected, err
 		}
@@ -309,6 +360,8 @@ func (m *chatManager) kickSession(ctx context.Context, client *http.Client, chan
 			if err := conn.WriteJSON(map[string]any{"event": "pusher:pong", "data": map[string]any{}}); err != nil {
 				return connected, err
 			}
+		case "pusher:pong":
+			// Keepalive response; the read deadline was refreshed by the loop.
 		case "pusher:error":
 			body, _ := decodePusherData(event.Data)
 			return connected, fmt.Errorf("kick Pusher error: %s", kickErrorSnippet(body))

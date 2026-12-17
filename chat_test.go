@@ -4,12 +4,17 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 func TestNormalizeTwitchChannel(t *testing.T) {
@@ -555,3 +560,33 @@ func TestChatOverlayTokenRegeneration(t *testing.T) {
 		t.Errorf("saved token = %q, want %q", saved.Chat.OverlayToken, token)
 	}
 }
+
+func TestIsTransientChatError(t *testing.T) {
+	timeout := timeoutNetError{}
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"idle timeout", timeout, true},
+		{"eof", io.EOF, true},
+		{"wrapped eof", fmt.Errorf("kick closed the connection: %w", io.EOF), true},
+		{"closed socket", net.ErrClosed, true},
+		{"normal close", &websocket.CloseError{Code: websocket.CloseNormalClosure}, true},
+		{"abnormal close", &websocket.CloseError{Code: websocket.CloseAbnormalClosure}, true},
+		{"pusher error", errors.New("kick Pusher error: invalid auth"), false},
+		{"http error", errors.New("kick channel API: 404 Not Found"), false},
+	}
+	for _, c := range cases {
+		if got := isTransientChatError(c.err); got != c.want {
+			t.Errorf("%s: isTransientChatError(%v) = %v, want %v", c.name, c.err, got, c.want)
+		}
+	}
+}
+
+type timeoutNetError struct{}
+
+func (timeoutNetError) Error() string   { return "read tcp: i/o timeout" }
+func (timeoutNetError) Timeout() bool   { return true }
+func (timeoutNetError) Temporary() bool { return true }
