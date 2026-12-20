@@ -171,8 +171,22 @@
 (function () {
   const log = document.getElementById('log');
   const maxMessages = 15;
+  const idleClearMs = 3 * 60 * 1000;
   let lastSeq = 0;
   let serverEpoch = null;
+  let lastMessageAt = Date.now();
+
+  function clearIfIdle() {
+    if (log.children.length === 0) return;
+    if (Date.now() - lastMessageAt >= idleClearMs) {
+      log.textContent = '';
+    }
+  }
+
+  // Check on a timer rather than a single setTimeout so a paused/throttled
+  // browser source still clears as soon as it runs again.
+  setInterval(clearIfIdle, 5000);
+  document.addEventListener('visibilitychange', clearIfIdle);
 
   function flag(text) {
     const el = document.createElement('span');
@@ -240,6 +254,7 @@
 
     row.append(head, text);
     log.append(row);
+    lastMessageAt = Date.now();
     while (log.children.length > maxMessages) {
       log.firstElementChild.remove();
     }

@@ -456,6 +456,12 @@ func TestTemplatesRenderChatPages(t *testing.T) {
 	if !bytes.Contains(buf.Bytes(), []byte("m.parts")) {
 		t.Errorf("overlay page missing inline emote rendering")
 	}
+	if !bytes.Contains(buf.Bytes(), []byte("idleClearMs")) || !bytes.Contains(buf.Bytes(), []byte("clearIfIdle")) {
+		t.Errorf("overlay page missing idle clear wiring")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("3 * 60 * 1000")) {
+		t.Errorf("overlay idle clear should be 3 minutes")
+	}
 }
 
 func TestOverlayTokenAuth(t *testing.T) {
