@@ -158,6 +158,27 @@ func TestIndexRendersOriginStateHooks(t *testing.T) {
 	}
 }
 
+func TestFFmpegWaitingAfterInputEnds(t *testing.T) {
+	state := newAppState(Config{Origins: []Origin{testOrigin("o1")}})
+	if _, _, _, err := state.BeginRun("o1"); err != nil {
+		t.Fatalf("BeginRun: %v", err)
+	}
+	state.MarkFFmpegRunning("o1")
+	assertFFmpegState(t, state, "running")
+
+	state.MarkFFmpegWaiting("o1")
+	assertFFmpegState(t, state, "waiting")
+
+	// A stop that is already in progress must not be overwritten by the
+	// restart path.
+	state.StopOrigin("o1")
+	state.MarkFFmpegWaiting("o1")
+	view, _ := state.OriginView("o1")
+	if !view.Stopping {
+		t.Fatalf("origin view = %#v, want stopping", view)
+	}
+}
+
 func TestOriginStoppingState(t *testing.T) {
 	state := newAppState(Config{Origins: []Origin{testOrigin("o1")}})
 	if _, _, _, err := state.BeginRun("o1"); err != nil {

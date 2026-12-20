@@ -66,6 +66,27 @@ func startFFmpeg(appState *AppState, oid string) error {
 		appState.MarkStopped(oid)
 	}()
 
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+		err = runFFmpeg(ctx, appState, oid, args, logs)
+		if ctx.Err() != nil {
+			// The user stopped the stream or the app is shutting down.
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+
+		// ffmpeg exited, which means the OBS input ended. 
+		// Reopen the listener so OBS can reconnect without pressing Start.
+		appState.MarkFFmpegWaiting(oid)
+		log.Printf("FFmpeg [origin=%s] input ended, waiting for OBS again", oid)
+	}
+}
+
+func runFFmpeg(ctx context.Context, appState *AppState, oid string, args []string, logs *ringBuffer) error {
 	log.Printf("ffmpeg [origin=%s] %v", oid, args)
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	cmd.WaitDelay = ffmpegStopGrace

@@ -464,6 +464,20 @@ func (s *AppState) MarkFFmpegRunning(oid string) {
 	rt.mu.Unlock()
 }
 
+// MarkFFmpegWaiting resets a running origin to waiting after a clean ffmpeg
+// exit, so the reopened listener is shown as waiting for OBS again.
+func (s *AppState) MarkFFmpegWaiting(oid string) {
+	rt, ok := s.lookup(oid)
+	if !ok {
+		return
+	}
+	rt.mu.Lock()
+	if rt.running && rt.phase != ffmpegStopping && rt.phase != ffmpegError {
+		rt.phase = ffmpegWaiting
+	}
+	rt.mu.Unlock()
+}
+
 func (s *AppState) MarkFFmpegError(oid, message string) {
 	rt, ok := s.lookup(oid)
 	if !ok {
